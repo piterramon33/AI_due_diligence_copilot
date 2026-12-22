@@ -90,8 +90,9 @@ mark { background: var(--mark); color: inherit; }
 .brand { display: flex; flex-direction: column; }
 .brand .tag { font-size: 12px; color: var(--muted); }
 .brand a { color: var(--accent); }
-.samples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.samples button { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--chip); color: var(--chip-ink); border: 0; }
+.samples { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.samples-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.samples-row button { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--chip); color: var(--chip-ink); border: 0; }
 .demo-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
 .demo-note a { color: var(--accent); }
 .pill { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--chip); color: var(--chip-ink); border-radius: 99px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
@@ -197,13 +198,26 @@ function renderSamples(qs) {
   if (samplesShown || !qs.length) return;
   samplesShown = true;
   const box = $("#samples");
-  box.innerHTML = `<span class="empty" style="align-self:center">Try:</span>`;
-  for (const q of qs) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = q;
-    b.onclick = () => { $("#question").value = q; $("#ask").requestSubmit(); };
-    box.appendChild(b);
+  box.innerHTML = "";
+  // One row per preloaded filing; a sample question is asked of its own filing only.
+  const groups = new Map();
+  for (const q of qs) (groups.get(q.company) || groups.set(q.company, []).get(q.company)).push(q);
+  for (const [company, items] of groups) {
+    const row = document.createElement("div");
+    row.className = "samples-row";
+    row.innerHTML = `<span class="empty">Try ${esc(company.split(" ")[0])}:</span>`;
+    for (const q of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = q.question;
+      b.onclick = () => {
+        $("#question").value = q.question;
+        if (!docs.some((d) => d.document_id === q.document_id)) return;
+        run(q.question, `Answer · ${company}`, "/api/ask", { question: q.question, document_ids: [q.document_id] }, q.question);
+      };
+      row.appendChild(b);
+    }
+    box.appendChild(row);
   }
 }
 

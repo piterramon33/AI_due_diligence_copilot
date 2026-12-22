@@ -33,3 +33,19 @@ def test_html_ingest_sections(sample_10k_html, settings):
     biz = next(c for c in chunks if "industrial sensors" in c.text)
     assert biz.section == "Item 1. Business"
     assert "Acme designs industrial sensors. It sells to manufacturers." in biz.text
+
+
+def test_words_split_across_spans_stay_whole_and_running_headers_are_ignored():
+    page = '<div style="page-break-after:always"></div>'
+    html = (
+        "<html><body><p>FORM 10-K</p><p>PART I</p>"
+        '<p><span>ITEM 1A. RIS</span><span>K FACTORS</span></p>'
+        "<p>Demand <span>for </span><span>our</span> products may fall.</p>"
+        f"{page}<p>PART I</p><p>Item 1A</p>"
+        "<p>Competition is intense.</p>"
+        "</body></html>"
+    ).encode()
+    _, chunks = ingest_bytes(html, "x.htm")
+    texts = " ".join(c.text for c in chunks)
+    assert "Demand for our products" in texts
+    assert {c.section for c in chunks if "Competition" in c.text or "Demand" in c.text} == {"Item 1A. Risk Factors"}

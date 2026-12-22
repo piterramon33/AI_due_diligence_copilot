@@ -1,7 +1,8 @@
-"""Preload a real public filing so a fresh install (or the hosted demo) has something to ask about.
+"""Preload real public filings so a fresh install (or the hosted demo) has something to ask about.
 
-The bundled file is Apple Inc.'s Form 10-K for the fiscal year ended September 26, 2026, downloaded
-unchanged from SEC EDGAR (public record) and gzipped. Turn preloading off with DDC_DEMO_PRELOAD=0.
+The bundled files are the latest Form 10-Ks of Apple Inc. (fiscal year ended September 26, 2026) and
+Microsoft Corporation (fiscal year ended June 30, 2026), downloaded unchanged from SEC EDGAR (public
+record) and gzipped. Turn preloading off with DDC_DEMO_PRELOAD=0.
 """
 
 from __future__ import annotations
@@ -29,6 +30,8 @@ class DemoFiling:
     company: str
     title: str
     source_url: str
+    # One-click examples in the UI, asked against this filing only. Phrased the way the 10-K words things.
+    sample_questions: tuple[str, ...] = ()
 
 
 DEMO_FILINGS = [
@@ -38,18 +41,43 @@ DEMO_FILINGS = [
         company="Apple Inc.",
         title="Apple Inc. Form 10-K, fiscal 2026",
         source_url="https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm",
+        sample_questions=(
+            "What were total net sales and how did they change from last year?",
+            "How much did Apple spend on research and development?",
+            "What are the main supply chain risks?",
+            "How dependent is Apple on manufacturing outside the U.S.?",
+            "How much did the Company repurchase of its common stock during 2026?",
+            "What share of revenue comes from Greater China?",
+        ),
+    ),
+    DemoFiling(
+        path=DEMO_DIR / "msft-20260630.htm.gz",
+        filename="msft-20260630.htm",
+        company="Microsoft Corporation",
+        title="Microsoft Corporation Form 10-K, fiscal 2026",
+        source_url="https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm",
+        sample_questions=(
+            "What was total revenue and how did it change from last year?",
+            "How much did Azure and other cloud services revenue grow?",
+            "How much were additions to property and equipment?",
+            "How much did Microsoft gain or lose from its investments in OpenAI?",
+            "What are the risks from competition in cloud-based services?",
+            "What was net income?",
+        ),
     ),
 ]
 
-# Shown as one-click examples in the UI. Phrased to match how the 10-K words things.
-SAMPLE_QUESTIONS = [
-    "What were total net sales and how did they change from last year?",
-    "How much did Apple spend on research and development?",
-    "What are the main supply chain risks?",
-    "How dependent is Apple on manufacturing outside the U.S.?",
-    "How much did the Company repurchase of its common stock during 2026?",
-    "What share of revenue comes from Greater China?",
-]
+
+def sample_questions(store: ChunkStore) -> list[dict]:
+    """Example questions for the preloaded filings that are in the store, each tied to its document."""
+    by_source = {d.metadata.get("source_url"): d for d in store.list_documents() if d.metadata.get("demo")}
+    out = []
+    for filing in DEMO_FILINGS:
+        doc = by_source.get(filing.source_url)
+        if doc:
+            out += [{"question": q, "document_id": doc.document_id, "company": filing.company}
+                    for q in filing.sample_questions]
+    return out
 
 
 def public_demo() -> bool:
