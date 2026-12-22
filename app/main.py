@@ -19,7 +19,7 @@ def create_app() -> FastAPI:
     load_dotenv()
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if preload_enabled():  # the bundled Apple 10-K, so there is something to ask about right away
+        if preload_enabled():  # the bundled Apple and Microsoft 10-Ks, so there is something to ask about right away
             preload(app.dependency_overrides.get(get_store, get_store)())
         yield
 

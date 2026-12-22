@@ -7,12 +7,12 @@ statements, investor decks and market reports, finds the relevant passages with 
 writes risk assessments, growth opportunities and executive summaries. A citation checker drops any claim that its
 sources don't support.
 
-It runs with **no API key and no paid service**. Open it and Apple's FY2026 Form 10-K, taken unchanged from SEC
-EDGAR, is already loaded.
+It runs with **no API key and no paid service**. Open it and the FY2026 Form 10-Ks of Apple and Microsoft, taken
+unchanged from SEC EDGAR, are already loaded, each with one-click example questions.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
-![Asking about Apple's net sales: the answer is a row of the income statement, cited to page 28 of the 10-K](docs/img/ask.png)
+![Asking how fast Azure grew: the answer quotes Microsoft's 10-K and cites page 39, Item 7](docs/img/ask.png)
 
 | Click a citation to read the source passage | Reports built from many searches |
 | --- | --- |
@@ -102,7 +102,7 @@ The demo needs no database, model download or key, and the image runs in about 7
   at the top of the Space's README, so add `sdk: docker` and `app_port: 7860` there.
 
 `DDC_PUBLIC_DEMO=1` (set in the Dockerfile) caps uploads at 10 MB, keeps only the 5 newest uploads, protects the
-sample filing from deletion, and warns visitors that uploads are shared. Set `DDC_DEMO_PRELOAD=0` to start empty.
+sample filings from deletion, and warns visitors that uploads are shared. Set `DDC_DEMO_PRELOAD=0` to start empty.
 
 ## Project layout
 
@@ -114,7 +114,7 @@ app/
   generation/   prompts, LLM providers (demo, Ollama, Gemini, Claude), citation validator, reports
   copilot/      Q&A, report search pools, BM25 fallback, offline demo answerer
   api/          REST endpoints;  static/index.html is the single-page UI
-  demo.py       preloads the bundled Apple 10-K (demo_data/)
+  demo.py       preloads the bundled Apple and Microsoft 10-Ks (demo_data/)
 eval/           10-K question set, retrieval runner and scorers
 migrations/     001 documents/chunks, 002 hybrid search columns
 ```
@@ -128,5 +128,7 @@ More detail (API reference, chunk schema, ingestion rules, known gaps) is in [do
 - There is no OCR for scanned PDFs, and no `.docx`, `.xlsx` or `.pptx` parsing yet.
 - This is a portfolio project, not investment advice.
 
-Sample data: Apple Inc. Form 10-K for the fiscal year ended September 26, 2026, from
-[SEC EDGAR](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm) (public record).
+Sample data, from SEC EDGAR (public record): Apple Inc. Form 10-K for the fiscal year ended
+[September 26, 2026](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm), and
+Microsoft Corporation Form 10-K for the fiscal year ended
+[June 30, 2026](https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm).

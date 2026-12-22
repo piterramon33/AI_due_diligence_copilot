@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from app.ingestion.parsers.base import Block, ParsedDocument, table_block
 from app.ingestion.sections import sec_heading
@@ -62,11 +62,32 @@ def _emit_text(text: str, blocks: list[Block], page: int, tag_name: str | None =
         blocks.append(Block(type="text", text=text, page=page))
 
 
+def _raw_text(tag: Tag) -> str:
+    """Text of an element, keeping the source's own whitespace.
+
+    get_text(" ") would put a space between every pair of tags, and filing tools often split a
+    word across spans ("ITEM 1A. RIS" + "K FACTORS"). Spaces go only where the HTML has them
+    or at a block boundary (<p>, <div>, <br> ...). Callers collapse runs of whitespace.
+    """
+    parts: list[str] = []
+    for node in tag.descendants:
+        if isinstance(node, NavigableString):
+            if not isinstance(node, Comment):
+                parts.append(str(node))
+        elif isinstance(node, Tag) and node.name in BLOCK_TAGS:
+            parts.append(" ")
+    return "".join(parts)
+
+
+def _text(tag: Tag) -> str:
+    return re.sub(r"\s+", " ", _raw_text(tag)).strip()
+
+
 def _row_cells(tr: Tag) -> list[str]:
     """Cells of a row with colspan expanded (text in the first column of the span) so columns line up."""
     cells: list[str] = []
     for cell in tr.find_all(["td", "th"]):
-        cells.append(cell.get_text(" ", strip=True))
+        cells.append(_text(cell))
         try:
             span = int(cell.get("colspan", 1))
         except (TypeError, ValueError):
@@ -84,13 +105,13 @@ def _walk(node: Tag, blocks: list[Block], state: dict) -> None:
 
     def flush_inline() -> None:
         if inline_buffer:
-            _emit_text(" ".join(inline_buffer), blocks, state["page"])
+            _emit_text("".join(inline_buffer), blocks, state["page"])
             inline_buffer.clear()
 
     for child in node.children:
         if isinstance(child, NavigableString):
-            if child.strip():
-                inline_buffer.append(str(child))
+            if not isinstance(child, Comment):
+                inline_buffer.append(str(child))  # whitespace-only strings separate inline words
             continue
         if not isinstance(child, Tag) or child.name in SKIP_TAGS:
             continue
@@ -99,7 +120,7 @@ def _walk(node: Tag, blocks: list[Block], state: dict) -> None:
                 flush_inline()
                 _walk(child, blocks, state)
             else:
-                inline_buffer.append(child.get_text(" ", strip=True))
+                inline_buffer.append(_raw_text(child))
             continue
 
         flush_inline()
@@ -116,7 +137,7 @@ def _walk(node: Tag, blocks: list[Block], state: dict) -> None:
         elif child.name in {"br", "hr"}:
             pass
         elif child.name in LEAF_BLOCK_TAGS and not _has_block_child(child):
-            _emit_text(child.get_text(" ", strip=True), blocks, state["page"], child.name)
+            _emit_text(_text(child), blocks, state["page"], child.name)
         else:
             _walk(child, blocks, state)
         if _breaks(child, "after"):

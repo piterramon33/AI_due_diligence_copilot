@@ -21,6 +21,7 @@ from .retrieve import tokenize
 QUESTION_MARKER = "Answer this question from the sources:"
 QUANT_RE = re.compile(r"\b(how much|how many|what (was|were|is|are) (the )?(total|amount)|total|amount|spend|spent|revenue|sales|income|margin|cash)\b", re.I)
 ROWS_PER_TABLE = 2
+YEAR_RE = re.compile(r"^(19|20)\d\d$")
 HEADLINE_ROWS = ["total net sales", "net sales", "revenue", "total revenue", "gross margin", "operating income", "net income"]
 
 
@@ -30,10 +31,11 @@ def _cells(line: str) -> list[str]:
     out: list[str] = []
     pending = ""
     for cell in raw:
-        if cell in {"$", "("}:
+        if re.fullmatch(r"[$(]+", cell):
             pending += cell
-        elif cell in {"%", ")"} and out:
-            out[-1] += cell
+        elif re.fullmatch(r"[%)]+", cell) and any(out):
+            last = max(i for i, v in enumerate(out) if v)  # "$(4,901 |  | )": skip the empty cell
+            out[last] += cell
         elif cell:
             out.append(pending + cell)
             pending = ""
@@ -53,7 +55,9 @@ def table_rows(text: str) -> list[str]:
         label, values = cells[0], [c for c in cells[1:] if c]
         if not values:
             continue
-        if not label:
+        # A header row: empty label ("|  | 2026 | 2025 |"), or only years and words
+        # ("| Year Ended June 30, | 2026 | 2025 |", "| (In millions) | 2026 | Change |").
+        if not label or all(YEAR_RE.match(v) or not any(ch.isdigit() for ch in v) for v in values):
             header = values
             continue
         if not any(ch.isdigit() for ch in "".join(values)):

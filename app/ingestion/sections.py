@@ -34,9 +34,31 @@ def sec_heading(line: str) -> tuple[int, str] | None:
     return None
 
 
+SMALL_WORDS = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"}
+
+
 def _title(s: str) -> str:
-    # Filings often shout headings; make them readable but leave mixed-case text alone.
-    return s.title().replace("'S ", "'s ") if s.isupper() else s
+    """Filings often shout headings; make them readable but leave mixed-case text alone.
+
+    Capitalizes per space-separated word (str.title() would give "Registrant’S"), keeping small words lower.
+    """
+    if not s.isupper():
+        return s
+    out = []
+    for i, word in enumerate(s.split()):
+        low = word.lower()
+        if any(ch.isdigit() for ch in word):  # "10-K", "2026"
+            out.append(word)
+        elif i and low in SMALL_WORDS:
+            out.append(low)
+        else:  # first letter up, even after "[" or a quote
+            out.append(re.sub(r"[a-z]", lambda m: m.group(0).upper(), low, count=1))
+    return " ".join(out)
+
+
+def _number(label: str) -> str:
+    """'Item 1A. Risk Factors' -> 'Item 1A', 'Part II - Other' -> 'Part II'."""
+    return " ".join(label.split()[:2]).rstrip(".")
 
 
 def detect_form_type(text: str) -> str | None:
@@ -49,6 +71,11 @@ def assign_sections(blocks):
     stack: list[tuple[int, str]] = []
     for block in blocks:
         if block.type == "heading":
+            # Many filings repeat "PART I / Item 1A." as a running header on every page. A bare
+            # repeat of the Part or Item we are already in would wipe out the full heading, so skip it.
+            current = {_number(label): label for _, label in stack}
+            if _number(block.text) in current and len(block.text.split()) <= 2:
+                continue
             while stack and stack[-1][0] >= block.level:
                 stack.pop()
             stack.append((block.level, block.text))

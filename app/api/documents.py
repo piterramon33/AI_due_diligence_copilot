@@ -81,6 +81,6 @@ def get_chunks(
 def delete_document(document_id: str, store: ChunkStore = Depends(get_store)) -> None:
     doc = store.get_document(document_id)
     if doc and doc.metadata.get("demo") and public_demo():
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "The sample filing can't be removed from the public demo")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sample filings can't be removed from the public demo")
     if not store.delete(document_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
