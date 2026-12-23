@@ -79,7 +79,16 @@ def ingest_bytes(
         page_count=parsed.page_count,
         metadata=metadata,
     )
-    drafts = chunk_blocks(parsed.blocks, settings.chunk_max_words, settings.chunk_overlap_words)
+    context = None
+    if settings.table_context:
+        context = " ".join(x for x in (company, metadata.get("form_type")) if x) or title
+    drafts = chunk_blocks(
+        parsed.blocks,
+        settings.chunk_max_words,
+        settings.chunk_overlap_words,
+        table_context=context,
+        table_captions=settings.table_context,
+    )
     if not drafts and not metadata.get("needs_ocr"):
         raise IngestError(f"No extractable text in {filename!r}")
 

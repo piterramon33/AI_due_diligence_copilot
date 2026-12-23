@@ -96,7 +96,8 @@ def ingest(sdsn: str, docs: list[dict], docs_dir: Path) -> dict[str, str]:
     from app.storage.postgres import PostgresStore
 
     settings = get_settings()
-    chunking = {"max_words": settings.chunk_max_words, "overlap_words": settings.chunk_overlap_words}
+    chunking = {"max_words": settings.chunk_max_words, "overlap_words": settings.chunk_overlap_words,
+                "table_context": settings.table_context}
     store = PostgresStore(sdsn)
     id_map = {}
     for d in docs:
