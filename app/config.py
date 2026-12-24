@@ -17,6 +17,8 @@ class Settings(BaseModel):
     # Guess: ~350 words ≈ 450-500 tokens, a common sweet spot for financial text retrieval.
     chunk_max_words: int = 350
     chunk_overlap_words: int = 50
+    # Prefix table chunks with company, form, section and the preceding sentence (see chunker).
+    table_context: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -28,6 +30,7 @@ class Settings(BaseModel):
             chunk_overlap_words=int(
                 env.get("DDC_CHUNK_OVERLAP_WORDS", cls.model_fields["chunk_overlap_words"].default)
             ),
+            table_context=env.get("DDC_TABLE_CONTEXT", "1").lower() not in {"0", "false", "no"},
         )
 
 

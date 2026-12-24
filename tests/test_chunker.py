@@ -66,3 +66,21 @@ def test_big_table_split_by_rows_repeats_header():
 def test_invalid_size():
     with pytest.raises(ValueError):
         chunk_blocks([], max_words=0)
+
+
+def test_table_chunks_carry_context_and_caption():
+    from app.ingestion.parsers.base import Block
+
+    blocks = [
+        Block(type="heading", text="Item 7. MD&A", page=1, level=2),
+        Block(type="text", text="The following table shows net sales by category for 2026 and 2025.", page=1),
+        Block(type="table", text="", page=1, rows=[["", "2026", "2025"], ["iPhone", "$254,098", "$209,586"]]),
+    ]
+    table = [c for c in chunk_blocks(blocks, table_context="Apple Inc. 10-K") if c.kind == "table"][0]
+    first = table.text.splitlines()[0]
+    assert first.startswith("Table: Apple Inc. 10-K | ")
+    assert "net sales by category" in first
+    assert "| iPhone | $254,098 | $209,586 |" in table.text
+
+    bare = [c for c in chunk_blocks(blocks, table_captions=False) if c.kind == "table"][0]
+    assert bare.text.startswith("| ")
