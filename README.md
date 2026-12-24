@@ -10,6 +10,8 @@ sources don't support.
 It runs with **no API key and no paid service**. Open it and the FY2026 Form 10-Ks of Apple and Microsoft, taken
 unchanged from SEC EDGAR, are already loaded, each with one-click example questions.
 
+**Live demo: https://diligence-copilot.onrender.com** (free instance: the first visit after a while takes about a minute to wake up).
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
 ![Asking how fast Azure grew: the answer quotes Microsoft's 10-K and cites page 39, Item 7](docs/img/ask.png)
