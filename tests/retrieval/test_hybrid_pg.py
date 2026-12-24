@@ -95,3 +95,29 @@ def test_min_rerank_score_drops_weak_chunks(seeded, embedder):
 def test_indexer_is_idempotent_and_reembeds_on_model_change(seeded, embedder):
     assert embed_pending_chunks(seeded, embedder, model_name="hashing-test") == 0
     assert embed_pending_chunks(seeded, embedder, model_name="hashing-test-v2") == 6
+
+
+def test_bm25_prefers_rare_terms_over_repeated_common_ones(pg_conn):
+    """A short chunk with the rare query term beats a long one repeating common terms."""
+    long_prose = " ".join(["Revenue for fiscal 2026 grew and fiscal 2026 margins grew."] * 20)
+    rows = [
+        ("doc_x:c0000", 0, long_prose),
+        ("doc_x:c0001", 1, "| Wearables | $35,686 | $37,005 |"),
+    ]
+    # Make "revenue", "fiscal" and "2026" common, as they are in a real filing.
+    rows += [(f"doc_x:c{i:04d}", i, f"Fiscal 2026 revenue note {i}.") for i in range(2, 10)]
+    with pg_conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO documents (id, filename, title, doc_type, company, sha256, page_count, mime_type) "
+            "VALUES ('doc_x', 'x.htm', 'x', 'filing', 'X', 'x', 1, 'text/html')"
+        )
+        cur.executemany(
+            "INSERT INTO chunks (id, document_id, chunk_index, content, kind, page_start, page_end, metadata) "
+            "VALUES (%s, 'doc_x', %s, %s, 'text', 1, 1, '{}')",
+            rows,
+        )
+    pg_conn.commit()
+    query = "What was wearables revenue in fiscal 2026?"
+    assert PgSearchStore(pg_conn).keyword_search(query, limit=2)[0].chunk_id == "doc_x:c0001"
+    old = PgSearchStore(pg_conn, keyword_ranking="ts_rank_cd").keyword_search(query, limit=2)
+    assert old[0].chunk_id == "doc_x:c0000"  # the behaviour this replaces

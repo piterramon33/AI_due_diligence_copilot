@@ -183,6 +183,8 @@ def main() -> int:
     ap.add_argument("--reranker", choices=["bge", "overlap", "none"], default="bge")
     ap.add_argument("--rerank-model", default="BAAI/bge-reranker-base")
     ap.add_argument("--rerank-top-n", type=int, default=30)
+    ap.add_argument("--keyword-ranking", choices=["bm25", "ts_rank_cd"], default="bm25")
+    ap.add_argument("--bm25-pool", type=int, default=200, help="chunks BM25-scored per query")
     ap.add_argument("--candidates", type=int, default=50, help="per first-stage retriever")
     ap.add_argument("--top-k", type=int, default=10, help="chunks kept per question")
     ap.add_argument(
@@ -223,7 +225,10 @@ def main() -> int:
         rerank_top_n=args.rerank_top_n,
         top_k=args.top_k,
     )
-    retriever = HybridRetriever(PgSearchStore(conn), embedder, reranker, cfg)
+    retriever = HybridRetriever(
+        PgSearchStore(conn, keyword_ranking=args.keyword_ranking, bm25_pool=args.bm25_pool),
+        embedder, reranker, cfg,
+    )
 
     questions = [json.loads(l) for l in args.questions.read_text().splitlines() if l.strip()]
     results, t = [], time.time()
@@ -269,6 +274,8 @@ def main() -> int:
         "reranker": {"bge": args.rerank_model, "overlap": "standin-overlap", "none": None}[args.reranker],
         "standins": standins,
         "filter": args.filter,
+        "keyword_ranking": args.keyword_ranking if args.mode != "vector" else None,
+        "bm25_pool": args.bm25_pool if args.keyword_ranking == "bm25" and args.mode != "vector" else None,
         "config": cfg.__dict__,
         "seconds_per_question": round(elapsed / max(len(questions), 1), 3),
     }
