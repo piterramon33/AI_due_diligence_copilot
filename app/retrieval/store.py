@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -76,13 +77,29 @@ class PgSearchStore:
     `conn` is a psycopg 3 connection. The pgvector type adapter is registered on it.
     """
 
-    def __init__(self, conn, text_search_config: str = "english", hnsw_ef_search: int = 100):
+    def __init__(
+        self,
+        conn,
+        text_search_config: str = "english",
+        hnsw_ef_search: int = 100,
+        keyword_ranking: str = "bm25",
+        bm25_k1: float = 1.2,
+        bm25_b: float = 0.75,
+        bm25_pool: int = 200,
+    ):
         from pgvector.psycopg import register_vector
 
+        if keyword_ranking not in {"bm25", "ts_rank_cd"}:
+            raise ValueError("keyword_ranking must be 'bm25' or 'ts_rank_cd'")
         register_vector(conn)
         self.conn = conn
         self.text_search_config = text_search_config
         self.hnsw_ef_search = hnsw_ef_search
+        self.keyword_ranking = keyword_ranking
+        self.bm25_k1 = float(bm25_k1)
+        self.bm25_b = float(bm25_b)
+        self.bm25_pool = int(bm25_pool)
+        self._corpus_stats: tuple[float, int, float] | None = None  # (fetched_at, N, avgdl)
 
     def vector_search(
         self, query_embedding: Sequence[float], limit: int, filters: SearchFilters | None = None
@@ -108,11 +125,17 @@ class PgSearchStore:
     def keyword_search(
         self, query: str, limit: int, filters: SearchFilters | None = None
     ) -> list[Candidate]:
-        """Full-text search ranked by ts_rank_cd.
+        """Full-text search, ranked by BM25 by default.
 
-        NOTE: this is Postgres's cover-density ranking, not true BM25 (no IDF
-        or length saturation). It is close enough for fusion, since RRF only
-        uses ranks. ParadeDB's pg_search would give real BM25 if needed.
+        Postgres's own ts_rank_cd has no IDF, so on long natural-language
+        questions it favours long prose chunks that repeat common words
+        ("fiscal", "2026", the company name) over short table chunks holding the
+        rare terms that matter. On the 10-K eval it put table evidence in the
+        top 5 for 10% of table questions. BM25 is computed in SQL: document
+        frequencies come from the GIN index (one count per query term), and N
+        and the average chunk length are cached for a few minutes. To bound the
+        cost, only the `bm25_pool` best chunks by ts_rank are BM25-scored.
+        `keyword_ranking="ts_rank_cd"` restores the old ranking.
 
         Two query modes:
         - Plain questions ("what is the customer concentration risk") match
@@ -123,6 +146,8 @@ class PgSearchStore:
         """
         where, params = (filters or SearchFilters()).to_sql()
         cfg = self.text_search_config
+        if self.keyword_ranking == "bm25" and not _uses_search_syntax(query):
+            return self._bm25_search(query, limit, where, params)
         if _uses_search_syntax(query):
             tsq_sql = "websearch_to_tsquery(%s::regconfig, %s)"
         else:
@@ -141,4 +166,59 @@ class PgSearchStore:
         """
         with self.conn.cursor() as cur:
             cur.execute(sql, [cfg, query, *params, limit])
+            return [_row_to_candidate(r) for r in cur.fetchall()]
+
+    _STATS_TTL_SECONDS = 300
+
+    def _stats(self) -> tuple[int, float]:
+        now = time.monotonic()
+        if self._corpus_stats is None or now - self._corpus_stats[0] > self._STATS_TTL_SECONDS:
+            with self.conn.cursor() as cur:
+                cur.execute("SELECT count(*), coalesce(avg(length(content_tsv)), 1) FROM chunks")
+                n, avgdl = cur.fetchone()
+            self._corpus_stats = (now, int(n), float(avgdl) or 1.0)
+        return self._corpus_stats[1], self._corpus_stats[2]
+
+    def _bm25_search(self, query: str, limit: int, where: str, params: list[Any]) -> list[Candidate]:
+        n, avgdl = self._stats()
+        if n == 0:
+            return []
+        k1, b = self.bm25_k1, self.bm25_b
+        sql = f"""
+            WITH ql AS (
+                SELECT DISTINCT lexeme FROM unnest(to_tsvector(%s::regconfig, %s))
+            ),
+            w AS (
+                SELECT ql.lexeme, ln(1 + ({n} - s.df + 0.5) / (s.df + 0.5)) AS idf
+                FROM ql, LATERAL (
+                    SELECT count(*) AS df FROM chunks d
+                    WHERE d.content_tsv @@ quote_literal(ql.lexeme)::tsquery
+                ) s
+            ),
+            q AS (SELECT string_agg(quote_literal(lexeme), ' | ')::tsquery AS tsq FROM ql),
+            pool AS (
+                SELECT c.id, c.content_tsv
+                FROM chunks c, q
+                WHERE q.tsq IS NOT NULL AND c.content_tsv @@ q.tsq {where}
+                ORDER BY ts_rank(c.content_tsv, q.tsq, 1) DESC, c.id
+                LIMIT %s
+            ),
+            scored AS (
+                SELECT pool.id, sum(
+                    w.idf * (tf.n * {k1 + 1})
+                    / (tf.n + {k1} * ({1 - b} + {b} * length(pool.content_tsv) / {avgdl}))
+                ) AS score
+                FROM pool
+                CROSS JOIN LATERAL unnest(pool.content_tsv) u
+                JOIN w ON w.lexeme = u.lexeme
+                CROSS JOIN LATERAL (SELECT coalesce(array_length(u.positions, 1), 1) AS n) tf
+                GROUP BY pool.id
+            )
+            SELECT {_SELECT_COLS}, scored.score
+            FROM scored JOIN chunks c ON c.id = scored.id
+            ORDER BY scored.score DESC, c.id
+            LIMIT %s
+        """
+        with self.conn.cursor() as cur:
+            cur.execute(sql, [self.text_search_config, query, *params, max(self.bm25_pool, limit), limit])
             return [_row_to_candidate(r) for r in cur.fetchall()]
