@@ -14,7 +14,7 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
-![Asking how fast Azure grew: the answer quotes Microsoft's 10-K and cites page 39, Item 7](docs/img/ask.png)
+![Demo: click a sample question, get an answer with page citations, open the cited passage](docs/img/demo.gif)
 
 | Click a citation to read the source passage | Reports built from many searches |
 | --- | --- |
