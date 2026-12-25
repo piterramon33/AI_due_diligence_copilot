@@ -132,6 +132,7 @@ Search mode is shown in the header:
 | --- | --- | --- |
 | `POST` | `/api/ask` | `{question, document_ids?}` → cited answer + passages searched |
 | `POST` | `/api/reports` | `{kind: risk_assessment \| growth_opportunities \| executive_summary, document_ids?, company?}` |
+| `POST` | `/api/compare` | `{document_ids: [a, b]}` → revenue, margins and risk quotes of two filings, each with its citation. No LLM. |
 | `GET` | `/api/chunks/{chunk_id}` | One passage, for the citation viewer |
 | `GET` | `/api/status` | Search mode and whether the LLM key is set |
 
