@@ -95,6 +95,31 @@ mark { background: var(--mark); color: inherit; }
 .samples-row button { font-size: 12px; padding: 4px 10px; border-radius: 99px; background: var(--chip); color: var(--chip-ink); border: 0; }
 .demo-note { font-size: 12px; color: var(--muted); margin-top: 8px; }
 .demo-note a { color: var(--accent); }
+.compare-pick { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.cmp-wrap { overflow-x: auto; }
+.cmp { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 10px 12px 10px 0; border-top: 1px solid var(--line); font-weight: 400; overflow-wrap: break-word; }
+.cmp thead th, .cmp thead td { border-top: 0; }
+.cmp thead th { font-weight: 600; }
+.cmp col.lbl { width: 20%; }
+.cmp tbody th { font-size: 13px; color: var(--muted); font-weight: 600; }
+.cmp tbody th.group { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; padding-top: 22px; }
+.cmp .val { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 6px; }
+.cmp .chg, .cmp .basis { font-size: 12px; color: var(--muted); font-weight: 400; }
+.cmp .basis { margin: 2px 0 6px; }
+.cmp .quote { font-size: 14px; margin-bottom: 6px; }
+@media (max-width: 860px) {
+  .compare-pick { grid-template-columns: minmax(0, 1fr); }
+  .compare-pick .empty { display: none; }
+  /* Phones: the row label goes on its own line above the two companies. */
+  .cmp, .cmp thead, .cmp tbody { display: block; }
+  .cmp colgroup, .cmp thead td { display: none; }
+  .cmp tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 12px; border-top: 1px solid var(--line); padding: 10px 0; }
+  .cmp thead tr { border-top: 0; }
+  .cmp th, .cmp td { border-top: 0; padding: 0; }
+  .cmp tbody th { grid-column: 1 / -1; padding-bottom: 6px; }
+  .cmp tbody th.group { padding: 12px 0 0; }
+}
 .pill { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; background: var(--chip); color: var(--chip-ink); border-radius: 99px; padding: 1px 6px; margin-left: 4px; vertical-align: 1px; }
 </style>
 </head>
@@ -152,6 +177,14 @@ mark { background: var(--mark); color: inherit; }
         <button data-kind="growth_opportunities">Growth opportunities</button>
         <button data-kind="executive_summary">Executive summary</button>
       </div>
+      <h2 class="mt" style="margin-top:20px">Compare two companies</h2>
+      <form id="compare" class="compare-pick">
+        <select id="cmpA" aria-label="First company"></select>
+        <span class="empty">vs.</span>
+        <select id="cmpB" aria-label="Second company"></select>
+        <button class="primary" type="submit" id="cmpBtn">Compare</button>
+      </form>
+      <p class="empty" id="cmpHint" style="margin:8px 0 0"></p>
     </section>
     <div id="results"></div>
   </div>
@@ -249,6 +282,25 @@ function renderDocs() {
     ul.appendChild(li);
   }
   renderScope();
+  renderComparePick();
+}
+
+function renderComparePick() {
+  const options = docs.map((d) => `<option value="${esc(d.document_id)}">${esc(d.title || d.filename)}</option>`).join("");
+  // Keep what is picked across reloads; start with the last two documents listed (Apple and Microsoft in the demo).
+  [["#cmpA", docs.length - 1], ["#cmpB", docs.length - 2]].forEach(([id, fallback]) => {
+    const el = $(id), before = el.value;
+    el.innerHTML = options;
+    el.value = docs.some((d) => d.document_id === before) ? before : docs[fallback]?.document_id || "";
+  });
+  updateCompareHint();
+}
+
+function updateCompareHint() {
+  const same = $("#cmpA").value === $("#cmpB").value;
+  $("#cmpBtn").disabled = docs.length < 2 || same;
+  $("#cmpHint").textContent = docs.length < 2 ? "Upload at least two filings to compare them."
+    : same ? "Pick two different filings." : "Revenue, margins and risks side by side. Every figure and quote links to its source page.";
 }
 
 function renderScope() {
@@ -358,6 +410,56 @@ document.querySelectorAll(".reports button").forEach((b) => b.onclick = async ()
   await run(TITLES[b.dataset.kind], company || "Report", "/api/reports", { kind: b.dataset.kind, document_ids: scopeIds(), company }, null);
   b.disabled = false;
 });
+
+const signed = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n).toFixed(1);
+function amount(millions, currency) {
+  const abs = Math.abs(millions), sign = millions < 0 ? "−" : "";
+  return sign + currency + (abs >= 1000 ? `${(abs / 1000).toFixed(1)}B` : abs >= 1 ? `${abs.toFixed(1)}M` : `${Math.round(abs * 1000)}K`);
+}
+function citeButton(c) {
+  const item = (c.section || "").split(". ")[0];
+  return `<button type="button" class="cite" data-chunk="${esc(c.chunk_id)}">${esc([c.page_start ? `p. ${c.page_start}` : "", item].filter(Boolean).join(" · ") || "source")}</button>`;
+}
+
+function renderComparison(card, title, r) {
+  const missing = `<span class="empty">Not found in this filing</span>`;
+  const figure = (f, unit, i) => {
+    if (!f) return missing;
+    const pct = unit === "percent";
+    const change = f.change == null ? "" : `${signed(f.change)}${pct ? " pts" : "%"} vs. prior year`;
+    return `<span class="val">${pct ? `${f.value.toFixed(1).replace("-", "−")}%` : amount(f.value, r.filings[i].currency)}</span><span class="chg">${change}</span>
+      <div class="basis">${esc(f.basis)}</div>${citeButton(f.citation)}`;
+  };
+  const quote = (q) => q ? `<div class="quote">“${esc(q.quote)}”</div>${citeButton(q.citation)}` : missing;
+  const row = (label, cells) => `<tr><th scope="row">${esc(label)}</th>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+  const group = (label) => `<tr><th class="group" colspan="3" scope="colgroup">${label}</th></tr>`;
+  card.innerHTML = `<h3>${esc(title)}</h3>
+    <div class="sub">Figures read from each income statement, risks quoted word for word. No AI model involved.</div>
+    ${r.notes.map((n) => `<div class="msg warn">${esc(n)}</div>`).join("")}
+    <div class="cmp-wrap mt"><table class="cmp"><colgroup><col class="lbl"><col><col></colgroup>
+      <thead><tr><td></td>${r.filings.map((f) => `<th scope="col">${esc(f.company)}<div class="chg">${esc(f.period || f.title)}</div></th>`).join("")}</tr></thead>
+      <tbody>
+        ${r.metrics.length ? group("Revenue and margins") + r.metrics.map((m) => row(m.label, m.figures.map((f, i) => figure(f, m.unit, i)))).join("") : ""}
+        ${r.risks.length ? group("Risks") + r.risks.map((k) => row(k.theme, k.quotes.map(quote))).join("") : ""}
+      </tbody></table></div>`;
+  card.querySelectorAll("[data-chunk]").forEach((el) => el.onclick = () => openChunk(el.dataset.chunk));
+}
+
+["#cmpA", "#cmpB"].forEach((id) => $(id).onchange = updateCompareHint);
+$("#compare").onsubmit = async (e) => {
+  e.preventDefault();
+  const ids = [$("#cmpA").value, $("#cmpB").value];
+  const name = (id) => { const d = docs.find((x) => x.document_id === id); return d?.company || d?.title || "?"; };
+  const title = `${name(ids[0])} vs. ${name(ids[1])}`;
+  const card = pendingCard(title);
+  $("#cmpBtn").disabled = true;
+  try {
+    const body = JSON.stringify({ document_ids: ids });
+    renderComparison(card, title, await api("/api/compare", { method: "POST", headers: { "Content-Type": "application/json" }, body }));
+  } catch (err) {
+    card.innerHTML = `<h3>${esc(title)}</h3><div class="msg err">${esc(err.message)}</div>`;
+  } finally { updateCompareHint(); }
+};
 
 // Passages store tables as Markdown; show them as real tables, with "$" and "%" cells glued to their numbers.
 function tableCells(line) {

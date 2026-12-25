@@ -8,6 +8,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.copilot.compare import Comparison, compare_filings
 from app.copilot.demo_llm import DemoLLM
 from app.demo import REPO_URL, public_demo, sample_questions
 from app.copilot.qa import Answer, answer_question
@@ -49,6 +50,10 @@ class ReportResponse(BaseModel):
     report: Report
     sources: list[Source]
     retrieval: str
+
+
+class CompareRequest(BaseModel):
+    document_ids: list[str] = Field(min_length=2, max_length=2)
 
 
 _auto_provider: str | None = None
@@ -181,6 +186,20 @@ def report(
     company = _company(store, req.document_ids, req.company)
     result = _run_llm(lambda: ReportGenerator(llm).generate(req.kind, company, chunks))
     return ReportResponse(report=result, sources=_sources(chunks), retrieval=retriever.name)
+
+
+@router.post("/compare", response_model=Comparison)
+def compare(req: CompareRequest, store: ChunkStore = Depends(get_store)) -> Comparison:
+    """Two filings side by side. Reads tables and quotes risk factors, so it needs no LLM."""
+    if req.document_ids[0] == req.document_ids[1]:
+        raise HTTPException(422, "Pick two different documents to compare.")
+    filings = []
+    for document_id in req.document_ids:
+        document = store.get_document(document_id)
+        if not document:
+            raise HTTPException(404, "Document not found")
+        filings.append((document, store.get_chunks(document_id)))
+    return compare_filings(filings)
 
 
 @router.get("/chunks/{chunk_id}", response_model=Chunk)

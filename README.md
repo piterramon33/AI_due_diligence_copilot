@@ -33,8 +33,13 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
   that still fails is shown as "dropped by the citation check".
 - **Three diligence reports** besides free-form Q&A: risk assessment (rated by severity), growth opportunities
   and executive summary. Each one pools several targeted searches.
+- **Two companies side by side.** Pick two filings to compare revenue, margins and risks. Figures are read from each
+  income statement, with the division behind every margin shown, and risks are quoted word for word by theme. Each one
+  links to its page. This view uses no AI model.
 - **An evaluation set** of 55 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes
   unanswerable and false-premise questions, with scorers for retrieval recall and answer accuracy (`eval/`).
+
+![Apple and Microsoft compared: revenue, margins and growth, each with its source rows and page](docs/img/compare.png)
 
 ## How it works
 
@@ -114,7 +119,7 @@ app/
   storage/      in-memory and Postgres stores, SQL migrations runner
   retrieval/    embeddings, pgvector + full-text search, RRF fusion, cross-encoder rerank
   generation/   prompts, LLM providers (demo, Ollama, Gemini, Claude), citation validator, reports
-  copilot/      Q&A, report search pools, BM25 fallback, offline demo answerer
+  copilot/      Q&A, report search pools, company comparison, BM25 fallback, offline demo answerer
   api/          REST endpoints;  static/index.html is the single-page UI
   demo.py       preloads the bundled Apple, Microsoft, NVIDIA and Tesla 10-Ks (demo_data/)
 eval/           10-K question set, retrieval runner and scorers
@@ -126,6 +131,8 @@ More detail (API reference, chunk schema, ingestion rules, known gaps) is in [do
 ## Honest limits
 
 - Demo mode quotes passages and doesn't reason. For written analysis, run a local Ollama model.
+- The comparison reads income statements that print their scale ("in millions"), a revenue line and net income in one
+  table. Risk quotes are picked by keyword, so they are a starting point for reading and not a ranking.
 - Retrieval sizes, chunk sizes and model choices are reasonable defaults, not yet tuned on the eval set.
 - There is no OCR for scanned PDFs, and no `.docx`, `.xlsx` or `.pptx` parsing yet.
 - This is a portfolio project, not investment advice.
