@@ -205,7 +205,7 @@ function renderSamples(qs) {
   for (const [company, items] of groups) {
     const row = document.createElement("div");
     row.className = "samples-row";
-    row.innerHTML = `<span class="empty">Try ${esc(company.split(" ")[0])}:</span>`;
+    row.innerHTML = `<span class="empty">Try ${esc(company.split(" ")[0].replace(/,$/, ""))}:</span>`;
     for (const q of items) {
       const b = document.createElement("button");
       b.type = "button";

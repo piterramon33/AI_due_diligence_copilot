@@ -1,7 +1,8 @@
 """Preload real public filings so a fresh install (or the hosted demo) has something to ask about.
 
 The bundled files are the latest Form 10-Ks of Apple Inc. (fiscal year ended September 26, 2026) and
-Microsoft Corporation (fiscal year ended June 30, 2026), downloaded unchanged from SEC EDGAR (public
+Microsoft Corporation (fiscal year ended June 30, 2026), NVIDIA Corporation (fiscal year ended January 25,
+2026) and Tesla, Inc. (fiscal year ended December 31, 2025), downloaded unchanged from SEC EDGAR (public
 record) and gzipped. Turn preloading off with DDC_DEMO_PRELOAD=0.
 """
 
@@ -63,6 +64,36 @@ DEMO_FILINGS = [
             "How much did Microsoft gain or lose from its investments in OpenAI?",
             "What are the risks from competition in cloud-based services?",
             "What was net income?",
+        ),
+    ),
+    DemoFiling(
+        path=DEMO_DIR / "nvda-20260125.htm.gz",
+        filename="nvda-20260125.htm",
+        company="NVIDIA Corporation",
+        title="NVIDIA Corporation Form 10-K, fiscal 2026",
+        source_url="https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm",
+        sample_questions=(
+            "What was revenue for fiscal year 2026?",
+            "How much revenue came from the Data Center segment?",
+            "What was gross margin?",
+            "How much did NVIDIA spend on research and development?",
+            "What are the risks from export controls?",
+            "What share of revenue came from customers outside the United States?",
+        ),
+    ),
+    DemoFiling(
+        path=DEMO_DIR / "tsla-20251231.htm.gz",
+        filename="tsla-20251231.htm",
+        company="Tesla, Inc.",
+        title="Tesla, Inc. Form 10-K, fiscal 2025",
+        source_url="https://www.sec.gov/Archives/edgar/data/1318605/000162828026003952/tsla-20251231.htm",
+        sample_questions=(
+            "What were total revenues and how did they change from last year?",
+            "What was automotive revenue?",
+            "How much revenue came from energy generation and storage?",
+            "What was net income attributable to common stockholders?",
+            "How much does Tesla expect to spend on capital expenditures in 2026?",
+            "What are the risks from competition in electric vehicles?",
         ),
     ),
 ]

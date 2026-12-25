@@ -41,6 +41,12 @@ def test_table_rows_glue_currency_and_percent_cells():
     assert table_rows(md) == ["iPhone: 2026: $254,098; Change: 21%; 2025: $209,586."]
 
 
+def test_header_row_dollar_and_percent_columns_stay_apart():
+    md = ("| (Dollars in millions) | 2025 | 2024 | $ | % |  |\n| --- | --- | --- | --- | --- | --- |\n"
+          "| Total revenues | $94,827 | $97,690 | $(2,863) | (3) | % |")
+    assert table_rows(md) == ["Total revenues: 2025: $94,827; 2024: $97,690; Change: $(2,863); Change: (3)%."]
+
+
 def test_demo_answers_net_sales_from_the_table(demo_store):
     retriever = KeywordRetriever(demo_store)
     question = "What were total net sales and how did they change from last year?"
