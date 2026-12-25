@@ -31,10 +31,13 @@ def _cells(line: str) -> list[str]:
     out: list[str] = []
     pending = ""
     for cell in raw:
-        if re.fullmatch(r"[$(]+", cell):
+        last = max((i for i, v in enumerate(out) if v), default=None)  # "$(4,901 |  | )": skip empty cells
+        if cell and pending and not any(ch.isdigit() for ch in cell):
+            out += [pending, cell]  # a header row's "$ | %" column names stay apart
+            pending = ""
+        elif re.fullmatch(r"[$(]+", cell):
             pending += cell
-        elif re.fullmatch(r"[%)]+", cell) and any(out):
-            last = max(i for i, v in enumerate(out) if v)  # "$(4,901 |  | )": skip the empty cell
+        elif re.fullmatch(r"[%)]+", cell) and last is not None and re.search(r"\d\)?$", out[last]):
             out[last] += cell
         elif cell:
             out.append(pending + cell)
@@ -58,7 +61,7 @@ def table_rows(text: str) -> list[str]:
         # A header row: empty label ("|  | 2026 | 2025 |"), or only years and words
         # ("| Year Ended June 30, | 2026 | 2025 |", "| (In millions) | 2026 | Change |").
         if not label or all(YEAR_RE.match(v) or not any(ch.isdigit() for ch in v) for v in values):
-            header = values
+            header = ["Change" if v in {"$", "%"} else v for v in values]
             continue
         if not any(ch.isdigit() for ch in "".join(values)):
             continue

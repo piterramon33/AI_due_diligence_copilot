@@ -7,7 +7,7 @@ statements, investor decks and market reports, finds the relevant passages with 
 writes risk assessments, growth opportunities and executive summaries. A citation checker drops any claim that its
 sources don't support.
 
-It runs with **no API key and no paid service**. Open it and the FY2026 Form 10-Ks of Apple and Microsoft, taken
+It runs with **no API key and no paid service**. Open it and the latest Form 10-Ks of Apple, Microsoft, NVIDIA and Tesla, taken
 unchanged from SEC EDGAR, are already loaded, each with one-click example questions.
 
 **Live demo: https://diligence-copilot.onrender.com** (free instance: the first visit after a while takes about a minute to wake up).
@@ -116,7 +116,7 @@ app/
   generation/   prompts, LLM providers (demo, Ollama, Gemini, Claude), citation validator, reports
   copilot/      Q&A, report search pools, BM25 fallback, offline demo answerer
   api/          REST endpoints;  static/index.html is the single-page UI
-  demo.py       preloads the bundled Apple and Microsoft 10-Ks (demo_data/)
+  demo.py       preloads the bundled Apple, Microsoft, NVIDIA and Tesla 10-Ks (demo_data/)
 eval/           10-K question set, retrieval runner and scorers
 migrations/     001 documents/chunks, 002 hybrid search columns
 ```
@@ -133,4 +133,8 @@ More detail (API reference, chunk schema, ingestion rules, known gaps) is in [do
 Sample data, from SEC EDGAR (public record): Apple Inc. Form 10-K for the fiscal year ended
 [September 26, 2026](https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/aapl-20260926.htm), and
 Microsoft Corporation Form 10-K for the fiscal year ended
-[June 30, 2026](https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm).
+[June 30, 2026](https://www.sec.gov/Archives/edgar/data/789019/000119312526323660/msft-20260630.htm),
+NVIDIA Corporation Form 10-K for the fiscal year ended
+[January 25, 2026](https://www.sec.gov/Archives/edgar/data/1045810/000104581026000021/nvda-20260125.htm), and
+Tesla, Inc. Form 10-K for the fiscal year ended
+[December 31, 2025](https://www.sec.gov/Archives/edgar/data/1318605/000162828026003952/tsla-20251231.htm).
