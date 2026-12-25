@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .embeddings import Embedder
 from .fusion import DEFAULT_RRF_K, reciprocal_rank_fusion
 from .models import RetrievedChunk
 from .rerank import Reranker
+from .routing import companies_in
 from .store import PgSearchStore, SearchFilters
 
 log = logging.getLogger(__name__)
@@ -25,6 +26,9 @@ class RetrievalConfig:
     rerank_top_n: int = 30  # how many fused candidates the cross-encoder sees
     top_k: int = 8  # chunks returned to generation
     min_rerank_score: float | None = None  # drop chunks below this, if set
+    # Restrict the search to the companies a question names (see routing.py).
+    # Several named companies are searched one by one and their results interleaved.
+    route_companies: bool = True
 
 
 class HybridRetriever:
@@ -46,12 +50,43 @@ class HybridRetriever:
         filters: SearchFilters | None = None,
         top_k: int | None = None,
     ) -> list[RetrievedChunk]:
-        cfg = self.config
-        top_k = top_k or cfg.top_k
+        top_k = top_k or self.config.top_k
         query = query.strip()
         if not query:
             return []
 
+        named = self._named_companies(query, filters)
+        if len(named) == 1:
+            hits = self._search(query, replace(filters or SearchFilters(), companies=named), top_k)
+            if hits:
+                return hits
+        elif len(named) > 1:
+            per_company = [
+                self._search(query, replace(filters or SearchFilters(), companies=[c]), top_k)
+                for c in named
+            ]
+            hits = _interleave(per_company, top_k)
+            if hits:
+                return hits
+        # No company named, or the named ones have nothing within the caller's filters.
+        return self._search(query, filters, top_k)
+
+    def _named_companies(self, query: str, filters: SearchFilters | None) -> list[str]:
+        if not self.config.route_companies or (filters is not None and filters.companies):
+            return []
+        known = getattr(self.store, "known_companies", None)
+        if known is None:
+            return []
+        try:
+            return companies_in(query, known())
+        except Exception:  # routing is an optimisation; never let it break search
+            log.exception("company routing failed; searching without it")
+            return []
+
+    def _search(
+        self, query: str, filters: SearchFilters | None, top_k: int
+    ) -> list[RetrievedChunk]:
+        cfg = self.config
         vector_hits = self.store.vector_search(
             self.embedder.embed_query(query), cfg.vector_k, filters
         )
@@ -62,8 +97,8 @@ class HybridRetriever:
             weights={"vector": cfg.vector_weight, "keyword": cfg.keyword_weight},
         )
         log.debug(
-            "hybrid query=%r vector=%d keyword=%d fused=%d",
-            query, len(vector_hits), len(keyword_hits), len(fused),
+            "hybrid query=%r filters=%r vector=%d keyword=%d fused=%d",
+            query, filters, len(vector_hits), len(keyword_hits), len(fused),
         )
 
         if self.reranker is None:
@@ -77,3 +112,17 @@ class HybridRetriever:
         if cfg.min_rerank_score is not None:
             pool = [c for c in pool if c.rerank_score >= cfg.min_rerank_score]
         return pool[:top_k]
+
+
+def _interleave(lists: list[list[RetrievedChunk]], limit: int) -> list[RetrievedChunk]:
+    """Round-robin by rank so every named company is represented near the top."""
+    out: list[RetrievedChunk] = []
+    seen: set[str] = set()
+    for i in range(max((len(x) for x in lists), default=0)):
+        for hits in lists:
+            if i < len(hits) and hits[i].chunk_id not in seen:
+                seen.add(hits[i].chunk_id)
+                out.append(hits[i])
+                if len(out) == limit:
+                    return out
+    return out
