@@ -187,6 +187,8 @@ def main() -> int:
     ap.add_argument("--bm25-pool", type=int, default=200, help="chunks BM25-scored per query")
     ap.add_argument("--candidates", type=int, default=50, help="per first-stage retriever")
     ap.add_argument("--top-k", type=int, default=10, help="chunks kept per question")
+    ap.add_argument("--route", choices=["companies", "none"], default="companies",
+                    help="restrict search to the companies a question names (production default)")
     ap.add_argument(
         "--filter", choices=["none", "doc"], default="none",
         help="'doc' restricts search to the question's filings (as if the user picked them)",
@@ -224,6 +226,7 @@ def main() -> int:
         keyword_k=0 if args.mode == "vector" else args.candidates,
         rerank_top_n=args.rerank_top_n,
         top_k=args.top_k,
+        route_companies=args.route == "companies",
     )
     retriever = HybridRetriever(
         PgSearchStore(conn, keyword_ranking=args.keyword_ranking, bm25_pool=args.bm25_pool),
@@ -274,6 +277,7 @@ def main() -> int:
         "reranker": {"bge": args.rerank_model, "overlap": "standin-overlap", "none": None}[args.reranker],
         "standins": standins,
         "filter": args.filter,
+        "route": args.route,
         "keyword_ranking": args.keyword_ranking if args.mode != "vector" else None,
         "bm25_pool": args.bm25_pool if args.keyword_ranking == "bm25" and args.mode != "vector" else None,
         "config": cfg.__dict__,

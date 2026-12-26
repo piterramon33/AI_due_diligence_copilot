@@ -100,6 +100,17 @@ class PgSearchStore:
         self.bm25_b = float(bm25_b)
         self.bm25_pool = int(bm25_pool)
         self._corpus_stats: tuple[float, int, float] | None = None  # (fetched_at, N, avgdl)
+        self._companies: tuple[float, list[str]] | None = None  # (fetched_at, names)
+
+    def known_companies(self) -> list[str]:
+        """Distinct ``company`` values in chunk metadata (cached like the BM25 stats)."""
+        now = time.monotonic()
+        if self._companies is None or now - self._companies[0] > self._STATS_TTL_SECONDS:
+            rows = self.conn.execute(
+                "SELECT DISTINCT metadata ->> 'company' FROM chunks WHERE metadata ? 'company'"
+            ).fetchall()
+            self._companies = (now, sorted(r[0] for r in rows if r[0]))
+        return self._companies[1]
 
     def vector_search(
         self, query_embedding: Sequence[float], limit: int, filters: SearchFilters | None = None
