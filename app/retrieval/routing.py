@@ -52,3 +52,57 @@ def companies_in(query: str, companies: Iterable[str]) -> list[str]:
             found.append((min(positions), name))
     found.sort()
     return [name for _, name in found]
+
+
+
+_GAP = re.compile(r"^(?:\s|,|;|&|\band\b|\bor\b|\bvs\b\.?|\bversus\b)*$", re.IGNORECASE)
+
+
+def _mentions(query: str, names: Iterable[str]) -> list[tuple[int, int, str]]:
+    found = []
+    for name in names:
+        for alias in sorted(company_aliases(name), key=len, reverse=True):
+            words = r"[\s,\-]+".join(map(re.escape, alias.split()))
+            for m in re.finditer(rf"(?<![\w&]){words}(?:['’]s)?(?![\w&])", query, re.IGNORECASE):
+                if not any(a < m.end() and m.start() < b for a, b, _ in found):
+                    found.append((m.start(), m.end(), name))
+    return sorted(found)
+
+
+def focus_query(query: str, company: str, others: Iterable[str]) -> str:
+    """Rewrite a multi-company question into one about ``company`` alone.
+
+    "Compare Apple's and NVIDIA's fiscal 2026 R&D spending" becomes, for NVIDIA,
+    "NVIDIA's fiscal 2026 R&D spending". A list of names ("Apple, NVIDIA and
+    Tesla") is replaced by the one name and a leading "compare"/"which of" goes, so the retrievers and the reranker
+    look for that company's own figure rather than a passage comparing companies.
+    """
+    names = {company, *others}
+    mentions = _mentions(query, names)
+    mine = [m for m in mentions if m[2] == company]
+    if not mine or len(mentions) < 2:
+        return query
+    keep = query[mine[0][0]:mine[0][1]]
+    groups: list[list[tuple[int, int, str]]] = [[mentions[0]]]
+    for m in mentions[1:]:
+        prev = groups[-1][-1]
+        if _GAP.match(query[prev[1]:m[0]]):
+            groups[-1].append(m)
+        else:
+            groups.append([m])
+    if len(groups) != 1:
+        # Names in different places ("NVIDIA's revenue from Microsoft") are part of
+        # the question itself, not a list of companies to compare: keep it whole.
+        return query
+    out, pos = [], 0
+    for g in groups:
+        out.append(query[pos:g[0][0]])
+        if any(m[2] == company for m in g):
+            out.append(keep)
+        pos = g[-1][1]
+    out.append(query[pos:])
+    text = "".join(out)
+    text = re.sub(r"^\s*(?:compare|contrast)\s+(?:the\s+)?", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"^\s*which\s+of\s+(?:the\s+)?", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s{2,}", " ", text).strip()
+    return text[:1].upper() + text[1:] if text else query
