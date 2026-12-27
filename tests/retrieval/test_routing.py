@@ -90,3 +90,35 @@ def test_caller_company_filter_wins_and_empty_route_falls_back():
     store = FakeStore()
     hits = retriever(store).retrieve("NVIDIA revenue", SearchFilters(document_ids=["doc_a"]), top_k=6)
     assert {h.chunk_id[0] for h in hits} == {"a"}
+
+
+def test_focus_query_keeps_one_company_of_a_list():
+    from app.retrieval.routing import focus_query
+
+    q = "Which of Apple, NVIDIA and Tesla had the highest revenue growth?"
+    assert focus_query(q, "NVIDIA Corporation", COMPANIES) == "NVIDIA had the highest revenue growth?"
+    q = "Compare Apple's and NVIDIA's fiscal 2026 R&D spending."
+    assert focus_query(q, "Apple Inc.", COMPANIES) == "Apple's fiscal 2026 R&D spending."
+    # Names in separate places are part of the question, not a list to split.
+    q = "How much revenue does NVIDIA get from Microsoft?"
+    assert focus_query(q, "NVIDIA Corporation", COMPANIES) == q
+
+
+def test_multi_company_subqueries_are_rewritten_per_company():
+    seen = []
+
+    class Recording(FakeStore):
+        def keyword_search(self, query, limit, filters=None):
+            seen.append((filters.companies[0] if filters and filters.companies else None, query))
+            return super().keyword_search(query, limit, filters)
+
+    retriever(Recording()).retrieve("Compare Apple's and NVIDIA's revenue", top_k=4)
+    assert seen == [("Apple Inc.", "Apple's revenue"), ("NVIDIA Corporation", "NVIDIA's revenue")]
+
+
+def test_abbreviations_are_spelled_out():
+    from app.retrieval.query import expand_abbreviations
+
+    assert expand_abbreviations("Apple R&D in 2026") == "Apple R&D in 2026 (research and development)"
+    assert expand_abbreviations("research and development (R&D)") == "research and development (R&D)"
+    assert expand_abbreviations("total revenue") == "total revenue"

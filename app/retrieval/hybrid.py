@@ -8,8 +8,9 @@ from dataclasses import dataclass, replace
 from .embeddings import Embedder
 from .fusion import DEFAULT_RRF_K, reciprocal_rank_fusion
 from .models import RetrievedChunk
+from .query import expand_abbreviations
 from .rerank import Reranker
-from .routing import companies_in
+from .routing import companies_in, focus_query
 from .store import PgSearchStore, SearchFilters
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,10 @@ class RetrievalConfig:
     # Restrict the search to the companies a question names (see routing.py).
     # Several named companies are searched one by one and their results interleaved.
     route_companies: bool = True
+    # For several companies, search each with the question rewritten for that company alone.
+    focus_subqueries: bool = True
+    # Append full forms of abbreviations such as R&D or capex (see query.py).
+    expand_abbreviations: bool = True
 
 
 class HybridRetriever:
@@ -62,7 +67,11 @@ class HybridRetriever:
                 return hits
         elif len(named) > 1:
             per_company = [
-                self._search(query, replace(filters or SearchFilters(), companies=[c]), top_k)
+                self._search(
+                    focus_query(query, c, named) if self.config.focus_subqueries else query,
+                    replace(filters or SearchFilters(), companies=[c]),
+                    top_k,
+                )
                 for c in named
             ]
             hits = _interleave(per_company, top_k)
@@ -87,6 +96,8 @@ class HybridRetriever:
         self, query: str, filters: SearchFilters | None, top_k: int
     ) -> list[RetrievedChunk]:
         cfg = self.config
+        if cfg.expand_abbreviations:
+            query = expand_abbreviations(query)
         vector_hits = self.store.vector_search(
             self.embedder.embed_query(query), cfg.vector_k, filters
         )
