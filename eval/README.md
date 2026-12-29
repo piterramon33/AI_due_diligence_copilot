@@ -1,4 +1,4 @@
-# 10-K retrieval eval set (v1.1)
+# 10-K retrieval eval set (v1.2)
 
 A small, hand-written evaluation set for checking whether the copilot's retriever
 (hybrid search + reranking) brings back the right passages from SEC 10-K filings.
@@ -6,9 +6,9 @@ A small, hand-written evaluation set for checking whether the copilot's retrieve
 | | |
 |---|---|
 | Filings | Apple FY2026 (FYE 2026-09-26), Microsoft FY2026 (FYE 2026-06-30), NVIDIA FY2026 (FYE 2026-01-25), Tesla FY2025 (FYE 2025-12-31) |
-| Questions | 55 (13 Apple, 13 Microsoft, 14 NVIDIA, 12 Tesla, 3 cross-company) |
-| Question types | lookup 18, table_lookup 15, risk 6, calculation 4, explanation 4, unanswerable 3, comparison 3, false_premise 2 |
-| Status | 47 verified, 5 derived, 3 guess |
+| Questions | 67 (13 Apple, 13 Microsoft, 14 NVIDIA, 12 Tesla, 15 cross-company) |
+| Question types | lookup 18, table_lookup 15, comparison 15, risk 6, calculation 4, explanation 4, unanswerable 3, false_premise 2 |
+| Status | 58 verified, 6 derived, 3 guess |
 
 ## Files
 
@@ -42,7 +42,7 @@ A small, hand-written evaluation set for checking whether the copilot's retrieve
 
 ## What is verified and what is a guess
 
-- **verified**: every evidence span was found word for word in the filing's text from EDGAR on 2026-11-26, and the expected answer only restates those spans.
+- **verified**: every evidence span was found word for word in the filing's text from EDGAR on 2026-11-26 (cross-04 to cross-15: on 2026-12-29), and the expected answer only restates those spans.
 - **derived**: the evidence spans are verified, but the answer involves a hand calculation (a share, a growth rate, or free cash flow). Check the arithmetic if a number looks off.
 - **guess**: not confirmed against the filing. These are the three unanswerable questions: Apple Vision Pro units (`aapl-13`), Azure revenue in dollars (`msft-07`) and Blackwell units shipped (`nvda-14`). Each assumes the figure isn't disclosed. A targeted keyword search of each filing found nothing, but no filing was read in full.
 
