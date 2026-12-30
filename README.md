@@ -36,9 +36,10 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
 - **Two companies side by side.** Pick two filings to compare revenue, margins and risks. Figures are read from each
   income statement, with the division behind every margin shown, and risks are quoted word for word by theme. Each one
   links to its page. This view uses no AI model.
-- **"Which company grew faster?" answered from the statements.** A question that compares revenue, net or operating
-  income, margins or R&D across companies skips search: the figures come from each income statement, so the ranking is
-  exact. Anything else ("cloud revenue", "why") still goes to search.
+- **"Which company grew faster?" answered from the filings' own figures.** A question that compares revenue, net or
+  operating income, margins, R&D, diluted EPS, operating cash flow, capex, cash, employees or share buybacks across
+  companies skips search: the figures come from each filing's statements, or from the sentence that states them, quoted
+  word for word. Anything else ("cloud revenue", "free cash flow", "why") still goes to search.
 - **An evaluation set** of 55 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes
   unanswerable and false-premise questions, with scorers for retrieval recall and answer accuracy (`eval/`).
 

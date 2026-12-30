@@ -128,15 +128,31 @@ def _period_label(prefix: str, cell: str) -> str:
     return re.sub(r"\bEnded\b", "ended", text)
 
 
-def _parse_income_statement(chunk: Chunk) -> IncomeStatement | None:
-    """Read a table as an income statement, or None when it isn't one."""
-    scale = SCALE_RE.search(chunk.text)
-    if chunk.kind != "table" or not scale:
-        return None
-    prefix = ""
+@dataclass
+class TableRow:
+    heading: str  # the last row without figures above this one, e.g. "Earnings per share:"
+    label: str
+    current: float
+    prior: float | None
+    current_text: str
+
+
+@dataclass
+class PeriodTable:
+    """A table whose columns are periods, read for its latest period and the one a year before."""
+
+    period: str
+    prior_period: str | None
+    year: int
+    rows: list[TableRow]
+
+
+def read_period_table(chunk: Chunk) -> PeriodTable | None:
+    prefix = heading = ""
     columns: list[str] = []  # non-empty header cells of the row that names the periods
     current = prior = -1
-    found: dict[str, tuple[int, _Row]] = {}
+    years: dict[int, int] = {}
+    rows: list[TableRow] = []
     for line in chunk.text.splitlines():
         if not line.startswith("|") or not set(line) - set("|-: "):
             continue
@@ -154,30 +170,47 @@ def _parse_income_statement(chunk: Chunk) -> IncomeStatement | None:
             current = min(years, key=lambda i: (-years[i], i))
             prior = next((i for i, y in years.items() if y == years[current] - 1), -1)
             continue
+        if not values:
+            heading = label
         if len(values) != len(columns):
             continue  # can't tell which value belongs to which period
         now = _number(values[current])
         if now is None:
             continue
         before = _number(values[prior]) if prior >= 0 else None
-        name = _norm_label(label)
+        rows.append(TableRow(heading, " ".join(label.rstrip(" :").split()), now, before, values[current]))
+    if not columns:
+        return None
+    return PeriodTable(
+        period=_period_label(prefix, columns[current]),
+        prior_period=_period_label(prefix, columns[prior]) if prior >= 0 else None,
+        year=years[current],
+        rows=rows,
+    )
+
+
+def _parse_income_statement(chunk: Chunk) -> IncomeStatement | None:
+    """Read a table as an income statement, or None when it isn't one."""
+    scale = SCALE_RE.search(chunk.text)
+    table = read_period_table(chunk) if chunk.kind == "table" and scale else None
+    if not table:
+        return None
+    found: dict[str, tuple[int, _Row]] = {}
+    for r in table.rows:
+        name = _norm_label(r.label)
         for key, patterns in ROW_LABELS.items():
             rank = next((n for n, p in enumerate(patterns) if re.fullmatch(p, name)), None)
             if rank is None or (key in found and found[key][0] <= rank):
                 continue
-            sign = -1 if re.search(r"\bloss\b", name) and now > 0 else 1  # "Net loss | 50"
-            row = _Row(" ".join(label.rstrip(" :").split()), sign * now, None if before is None else sign * before, values[current])
+            sign = -1 if re.search(r"\bloss\b", name) and r.current > 0 else 1  # "Net loss | 50"
+            row = _Row(r.label, sign * r.current, None if r.prior is None else sign * r.prior, r.current_text)
             found[key] = (rank, row)
     rows = {k: r for k, (_, r) in found.items()}
     # Net income rules out segment tables; 100 rules out "as a percentage of revenue" tables.
     if "revenue" not in rows or "net" not in rows or rows["revenue"].current <= 0 or rows["revenue"].current == 100:
         return None
     return IncomeStatement(
-        chunk=chunk,
-        period=_period_label(prefix, columns[current]),
-        prior_period=_period_label(prefix, columns[prior]) if prior >= 0 else None,
-        scale=scale.group(1).lower(),
-        rows=rows,
+        chunk=chunk, period=table.period, prior_period=table.prior_period, scale=scale.group(1).lower(), rows=rows
     )
 
 

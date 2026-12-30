@@ -99,11 +99,12 @@ DEMO_FILINGS = [
 ]
 
 
-# Asked of all the preloaded filings at once; answered from their income statements (app/copilot/metric_answer.py).
+# Asked of all the preloaded filings at once; answered from the figures in them (app/copilot/metric_answer.py).
 COMPARISON_QUESTIONS = (
     "Which company grew revenue fastest?",
     "Which company has the highest net margin?",
     "Did Apple or Microsoft earn more net income?",
+    "Which company has the most employees?",
 )
 
 

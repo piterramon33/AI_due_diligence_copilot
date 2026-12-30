@@ -1,8 +1,9 @@
-"""Answer "which company grew faster?" from the income statements instead of from search.
+"""Answer "which company grew faster?" from the figures in the filings instead of from search.
 
 Search finds passages that talk about growth, but ranking companies needs the same figure from every
-filing. `compare.py` already reads those figures, so a question that asks to compare one of them across
-companies is answered here, with no LLM: every number comes from a parsed row and cites its page.
+filing. `compare.py` reads the income statement and `filing_facts.py` a few figures from elsewhere (cash flow
+statement, balance sheet, headcount, buybacks), so a question that asks to compare one of them across companies
+is answered here, with no LLM: every number comes from a parsed row or a quoted sentence and cites its page.
 
 The question parser is strict on purpose. Once the company names, the metric and the year are taken
 out, every word left must be in a short list of neutral words. "Which grew cloud revenue faster?" or
@@ -15,22 +16,24 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from app.generation.types import Claim
+from app.generation.types import Citation, Claim
 from app.models import Chunk, Document
 from app.retrieval.routing import companies_in, company_aliases
 from app.storage import ChunkStore
 
 from .compare import YEAR_RE, Figure, IncomeStatement, _amount, _gross_from_cost, _months, _ratio, find_income_statement
+from .filing_facts import FACTS, Fact
 from .qa import Answer
 
-NAME = "income statements"
+NAME = "filing figures"
 MODEL = "figures read from the filings, no AI model"
 
 # --- Reading the question -----------------------------------------------------
 
 _REV = r"(?:revenues?|(?:net )?sales|ingresos|ventas(?: netas)?)"
 _RND = r"(?:r ?& ?d|research and development|investigacion y desarrollo)(?: (?:spending|expenses?|costs?|investment))?"
-# key -> (label, row in the income statement, is a ratio, pattern). Longer names first: the first match is taken out.
+_OWN = r"(?:(?:of|its|their|own|common) )*"
+# (label, row in the income statement or key in FACTS, is a ratio, pattern). Longer names first: the first match is taken out.
 METRICS: list[tuple[str, str, bool, str]] = [
     ("R&D as a share of revenue", "rnd", True,
      rf"{_RND} (?:as )?(?:an? )?(?:percent|percentage|share) of (?:its |their )?(?:total |net )?{_REV}"),
@@ -38,8 +41,22 @@ METRICS: list[tuple[str, str, bool, str]] = [
     ("gross margin", "gross", True, r"gross (?:profit )?margins?|margen(?:es)? brutos?"),
     ("operating margin", "operating", True, r"operating (?:income |profit )?margins?|margen(?:es)? operativos?"),
     ("net margin", "net", True, r"net (?:income |profit )?margins?|margen(?:es)? netos?"),
+    ("diluted earnings per share", "eps", False,
+     r"(?:diluted )?(?:(?:earnings|net income|profits?) per (?:diluted )?share|eps)"
+     r"|(?:ganancias?|beneficios?|utilidad(?:es)?) (?:diluid[ao]s? )?por accion(?: diluid[ao]s?)?"),
+    ("operating cash flow", "operating_cash", False,
+     r"operating cash flows?|cash flows? from operat(?:ions|ing activities)|cash (?:generated|provided) by operat(?:ions|ing activities)"
+     r"|flujos? de (?:caja|efectivo) operativos?"),
+    ("capital expenditures", "capex", False,
+     r"capital (?:expenditures?|spending)|capex|(?:inversion(?:es)?|gastos?) (?:de|en) capital"),
+    ("share buybacks", "buybacks", False,
+     rf"(?:share|stock) (?:buybacks?|repurchases?)|buybacks?|(?:buying|bought|buy) back {_OWN}stock"
+     rf"|repurchas(?:e|ed|es|ing) {_OWN}stock|recompras?(?: de (?:sus )?(?:propias )?acciones)?"),
+    ("number of employees", "employees", False, r"(?:number of )?employees|headcount|(?:numero de |cantidad de )?empleados"),
     ("operating income", "operating", False, r"operating (?:income|profits?)|income from operations|(?:resultado|ingreso|beneficio) operativo"),
     ("net income", "net", False, r"net (?:income|earnings|profits?)|(?:ganancia|utilidad|beneficio|resultado) net[ao]"),
+    ("cash and cash equivalents", "cash", False,
+     r"cash and (?:cash )?equivalents|cash(?: balances?| on hand)?|(?:efectivo|caja)(?: y equivalentes(?: de efectivo)?)?"),
     ("revenue", "revenue", False, _REV),
 ]
 DEFAULT_METRIC = METRICS[-1]  # "which company grew faster?" means revenue
@@ -53,7 +70,7 @@ GREW = _words("grow grows grew grown growing growth increase increased change ch
               "crecio crecieron crece crecer crecimiento aumento aumentaron cambio")
 FELL = _words("fall fell decline declined decrease decreased drop dropped shrink shrank cayo cayeron bajo bajaron")
 HIGH = _words("faster fastest more most higher highest greater greatest bigger biggest larger largest better best mas mayor")
-LOW = _words("slower slowest less least lower lowest smaller smallest menos menor")
+LOW = _words("slower slowest less least lower lowest smaller smallest fewer fewest menos menor")
 WHICH = _words("which what who que cual quien")
 GROUP = _words("company companies one empresa empresas compania companias")
 NEUTRAL = _words(
@@ -61,8 +78,12 @@ NEUTRAL = _words(
     "was were is are has have had earns generates makes reports spends how much compare compared comparison earn earned generate generated make made report "
     "reported spend spent year years fiscal fy latest last recent annual total rate percent percentage dollars figures "
     "el la los las de del en y o entre por con su sus cada una un fue tuvo tuvieron tiene cuanto como compara comparar "
-    "ano anos ultimo ejercicio total tasa porcentaje rapido"
+    "ano anos ultimo ejercicio total tasa porcentaje rapido "
+    "at end hold holds held al fin final cierre tenia tenian tienen"
 )
+# "Which company generated more cash?" isn't about the balance, nor "spends more on employees" about headcount.
+FLOW = _words("earns generates makes spends earn earned generate generated make made spend spent")
+BALANCES = {"cash", "employees"}
 
 
 @dataclass(frozen=True)
@@ -92,6 +113,9 @@ def parse_question(question: str, companies: list[str]) -> MetricQuestion | None
         text = re.sub(rf"(?<![a-z0-9&]){re.escape(alias)}(?![a-z0-9&])", " ", text)
     text = re.sub(r"\byear (?:over|on) year\b|\byoy\b", " growth ", " ".join(text.split()))
 
+    # "bought back the most stock" -> "most buybacks"
+    text = re.sub(r"\b(?:bought|buy|buying|repurchased) (?:back )?(?:the )?(more|most|less|least) (?:of )?(?:its |their )?(?:own )?stock\b", r"\1 buybacks", text)
+
     metric = None
     for candidate in METRICS:
         text, hits = re.subn(rf"\b(?:{candidate[3]})\b", " ", text)
@@ -116,6 +140,8 @@ def parse_question(question: str, companies: list[str]) -> MetricQuestion | None
             return None
         metric = DEFAULT_METRIC
     label, row, ratio, _ = metric
+    if row in BALANCES and left & FLOW:
+        return None
     if not named and not (growth or fell or high or low):
         return None
     if not ratio and not (growth or fell) and left & {"percent", "percentage", "porcentaje", "rate", "tasa"}:
@@ -131,6 +157,7 @@ class _Entry:
     company: str
     statement: IncomeStatement
     figure: Figure
+    fact: Fact | None  # None when the figure comes from the income statement rows
 
 
 def _year(s: IncomeStatement) -> int:
@@ -153,6 +180,16 @@ def _annual_statement(docs: list[Document], store: ChunkStore, year: int | None)
 # --- Writing the answer -------------------------------------------------------
 
 
+# What a reader could get wrong about a figure that isn't in every filing under the same definition.
+NOTES = {
+    "eps": "Per-share figures depend on each company's share count, so they don't rank the companies by profit.",
+    "capex": "This is the cash paid in the cash flow statement; each filing's row is named below, because what it includes varies.",
+    "employees": "Companies count staff differently (full-time only, full-time equivalents or everyone), as quoted below.",
+    "buybacks": "These are the repurchases each filing describes in its text; the cash flow statement can show a different total.",
+    "cash": "Short-term investments and marketable securities are not included.",
+}
+
+
 def _money(millions: float) -> str:
     digits = 0 if abs(millions) >= 100 else 1
     return f"{'-' if millions < 0 else ''}${abs(millions):,.{digits}f} million"
@@ -163,22 +200,48 @@ def _moved(change: float, ratio: bool) -> str:
     return f"{'up' if change >= 0 else 'down'} {size}"
 
 
+def _fact_figure(fact: Fact | None) -> Figure | None:
+    if not fact:
+        return None
+    change = (fact.value / fact.prior - 1) * 100 if fact.prior and fact.prior > 0 else None
+    return Figure(value=fact.value, change=change, basis=fact.quote or fact.label, citation=Citation.from_chunk(fact.chunk))
+
+
+def _show(e: _Entry, value: float) -> str:
+    if e.fact and e.fact.unit == "count":
+        return f"{value:,.0f}"
+    if e.fact and e.fact.unit == "per_share":
+        return f"{'-' if value < 0 else ''}${abs(value):,.2f}"
+    return _money(value)
+
+
 def _detail(e: _Entry, q: MetricQuestion) -> str:
-    row, f = e.statement.rows[q.row], e.figure
+    f = e.figure
+    if e.fact and e.fact.quote:
+        return f"{e.company}: “{e.fact.quote}”"
+    row = e.fact or e.statement.rows[q.row]
     period = re.sub(r"^Year ended", "the year ended", e.statement.period)
     if not period.startswith("the "):
         period = f"fiscal {period}"
+    when = f"at the end of {period}" if q.row == "cash" else f"in {period}"
     if q.ratio:
-        text = f"{e.company}: {q.label} of {f.value:.1f}% in {period}"
+        text = f"{e.company}: {q.label} of {f.value:.1f}% {when}"
         if f.change is not None:
             text += f", {_moved(f.change, True)} from {f.value - f.change:.1f}% the year before"
         return f"{text} ({f.basis})."
-    has_dollars = "$" in e.statement.chunk.text
-    scale = f.value / row.current if row.current else 1.0
-    show = _money if has_dollars else lambda v: _money(v).replace("$", "")
-    text = f"{e.company}: {row.label} of {show(f.value)} in {period}"
-    if row.prior is not None:
-        before = show(row.prior * scale)
+    has_dollars = "$" in (e.fact.chunk if e.fact else e.statement.chunk).text
+
+    def show(value: float) -> str:
+        return _show(e, value) if has_dollars else _show(e, value).replace("$", "")
+
+    label = f"“{row.label}”" if q.row == "capex" else row.label  # some run long: "..., net of sales"
+    if e.fact:
+        prior = row.prior
+    else:
+        prior = None if row.prior is None else row.prior * (f.value / row.current if row.current else 1.0)
+    text = f"{e.company}: {label} of {show(f.value)} {when}"
+    if prior is not None:
+        before = show(prior)
         text += f", {_moved(f.change, False)} from {before} the year before" if f.change is not None else f", versus {before} the year before"
     return text + "."
 
@@ -202,10 +265,13 @@ def answer_from_statements(
     entries, missing = [], []
     for company in q.companies or by_company:
         s = _annual_statement(by_company[company], store, q.year)
-        figure = (_ratio if q.ratio else _amount)(s, q.row)
-        comparable = figure and (figure.change is not None if q.growth else q.ratio or "$" in s.chunk.text)
-        if comparable:
-            entries.append(_Entry(company, s, figure))
+        fact = None
+        if s and q.row in FACTS:
+            fact = FACTS[q.row](store.get_chunks(s.chunk.document_id), s, _year(s))
+        figure = _fact_figure(fact) if q.row in FACTS else (_ratio if q.ratio else _amount)(s, q.row)
+        has_unit = figure and (q.ratio or (fact and fact.unit == "count") or "$" in (fact.chunk if fact else s.chunk).text)
+        if figure and (figure.change is not None if q.growth else has_unit):
+            entries.append(_Entry(company, s, figure, fact))
         else:
             missing.append(company)
     if len(entries) < 2 or (q.companies and missing):
@@ -221,7 +287,7 @@ def answer_from_statements(
     def short(e: _Entry) -> str:
         if q.growth:
             return _moved(e.figure.change, q.ratio)
-        return f"{e.figure.value:.1f}%" if q.ratio else _money(e.figure.value)
+        return f"{e.figure.value:.1f}%" if q.ratio else (e.fact and e.fact.printed) or _show(e, e.figure.value)
 
     def cite(e: _Entry) -> str:
         return f"[{e.figure.citation.chunk_id}]"
@@ -236,9 +302,11 @@ def answer_from_statements(
     if len({e.statement.period for e in entries}) > 1:
         lead += " Their fiscal years end on different dates."
     if missing:
-        lead += f" Left out, because no comparable figure could be read: {_and(missing)}."
+        lead += f" Left out, because no comparable figure could be read: {_and(missing).rstrip('.')}."
+    if q.row in NOTES:
+        lead += f" {NOTES[q.row]}"
     claims = [Claim(statement=f"{lead} {' '.join(map(cite, entries))}", citations=[e.figure.citation for e in entries],
                     category="answer", rating="high")]
     claims += [Claim(statement=f"{_detail(e, q)} {cite(e)}", citations=[e.figure.citation], category="figures", rating="high")
                for e in entries]
-    return Answer(question=question, claims=claims, model=MODEL), [e.statement.chunk for e in entries]
+    return Answer(question=question, claims=claims, model=MODEL), [e.fact.chunk if e.fact else e.statement.chunk for e in entries]
