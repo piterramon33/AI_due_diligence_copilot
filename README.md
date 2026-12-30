@@ -1,6 +1,6 @@
 # AI Due Diligence Copilot
 
-**Ask questions of a 10-K and get answers where every claim cites the exact page and section it came from.**
+**Ask questions of a 10-K, or compare several, and get answers where every claim cites the exact page and section it came from.**
 
 A retrieval-augmented generation (RAG) app for due diligence. It parses company filings, financial
 statements, investor decks and market reports, finds the relevant passages with hybrid search and reranking, and
@@ -14,7 +14,7 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
-![Demo: click a sample question, get an answer with page citations, open the cited passage](docs/img/demo.gif)
+![Demo: ask which company grew revenue fastest, open the cited income statement, ask which has the most employees, then compare Apple and Microsoft side by side](docs/img/demo.gif)
 
 | Click a citation to read the source passage | Reports built from many searches |
 | --- | --- |
@@ -40,10 +40,19 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
   operating income, margins, R&D, diluted EPS, operating cash flow, capex, cash, employees or share buybacks across
   companies skips search: the figures come from each filing's statements, or from the sentence that states them, quoted
   word for word. Anything else ("cloud revenue", "free cash flow", "why") still goes to search.
-- **An evaluation set** of 55 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes
+- **An evaluation set** of 67 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes
   unanswerable and false-premise questions, with scorers for retrieval recall and answer accuracy (`eval/`).
+  Its 15 company comparisons are all answered from the filings' own figures, and all 15 match the expected answer.
 
 ![Apple and Microsoft compared: revenue, margins and growth, each with its source rows and page](docs/img/compare.png)
+
+*Two filings side by side: each margin shows its division, and each figure links to its page.*
+
+![Which company has the most employees? Microsoft, with about 223,000, followed by the sentence quoted from each of the four filings](docs/img/ranking.png)
+
+*One question across all four filings. The answer comes with the sentence it was read from in each 10-K, and notes that
+companies count staff differently. The live demo has more to try: "Which company grew revenue fastest?", "Which company
+has the highest net margin?"*
 
 ## How it works
 
@@ -62,6 +71,9 @@ flowchart LR
     RRF --> RR[Cross-encoder rerank]
   end
   DB --> R & K
+  Q -- one figure across companies --> M[Read from the statements<br/>no search, no model]
+  DB --> M
+  M --> A
   RR --> G[LLM drafts claims<br/>with chunk citations]
   G --> V{Citation check<br/>ids, coverage, numbers}
   V -- pass --> A[Answer with<br/>page + section cites]
@@ -105,7 +117,7 @@ uvicorn app.main:app
 
 ## Deploy a free public demo
 
-The demo needs no database, model download or key, and the image runs in about 70 MB of RAM.
+The demo needs no database, model download or key, and the app uses about 200 MB of RAM with the four filings loaded.
 
 - **Render:** click the button above, or create a *Blueprint* from this repo. `render.yaml` sets the free plan.
   Free instances sleep when idle, so the first visit after a while takes about a minute to wake up.
@@ -137,7 +149,7 @@ More detail (API reference, chunk schema, ingestion rules, known gaps) is in [do
 - Demo mode quotes passages and doesn't reason. For written analysis, run a local Ollama model.
 - The comparison reads income statements that print their scale ("in millions"), a revenue line and net income in one
   table. Risk quotes are picked by keyword, so they are a starting point for reading and not a ranking.
-- Retrieval sizes, chunk sizes and model choices are reasonable defaults, not yet tuned on the eval set.
+- Search ranking was improved against the eval set, but chunk sizes and model choices are still reasonable defaults.
 - There is no OCR for scanned PDFs, and no `.docx`, `.xlsx` or `.pptx` parsing yet.
 - This is a portfolio project, not investment advice.
 
