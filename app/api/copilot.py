@@ -14,7 +14,7 @@ from app.demo import REPO_URL, comparison_questions, public_demo, sample_questio
 from app.copilot.metric_answer import NAME as STATEMENTS, answer_from_statements
 from app.copilot.qa import Answer, answer_question
 from app.copilot.retrieve import QUESTION_K, get_retriever, pool_for_report
-from app.copilot.summary import add_statements, lead_with_figures, read_headlines
+from app.copilot.summary import add_company_lines, add_statements, read_headlines
 from app.generation import LLMOutputError, OllamaLLM, LLMRefusal, Report, ReportGenerator, ReportKind, StructuredLLM, get_llm
 from app.generation.types import ChunkLike, Citation
 from app.models import Chunk
@@ -199,7 +199,11 @@ def report(
     chunks = add_statements(chunks, headlines)
     result = _run_llm(lambda: ReportGenerator(llm).generate(req.kind, company, chunks))
     if offline:
-        result = lead_with_figures(result, headlines)
+        result = add_company_lines(result, headlines, store)
+        # The risks are read from the filings, not from the search results: list their passages too.
+        listed = {c.chunk_id for c in chunks}
+        cited = dict.fromkeys(ci.chunk_id for c in result.claims for ci in c.citations)
+        chunks += [c for c in map(store.get_chunk, cited) if c and c.chunk_id not in listed]
     return ReportResponse(report=result, sources=_sources(chunks), retrieval=retriever.name)
 
 

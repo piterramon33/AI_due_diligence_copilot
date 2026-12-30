@@ -3,7 +3,8 @@
 Search ranks passages, not companies: over several filings it can return one company's
 "as a percentage of revenue" table and nobody's revenue. So the income statement of each filing is
 read directly (see `compare.py`) and added to the passages every model gets. The offline demo, which
-can only quote, also opens with one line per filing written from those rows.
+can only quote, also opens with one line per filing written from those rows. Over several companies
+it then quotes one risk from each, on the theme that filing dwells on more than the others do.
 """
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ from typing import Sequence
 from app.generation.types import ChunkLike, Citation, Claim, Report
 from app.storage import ChunkStore
 
-from .compare import TO_MILLIONS, IncomeStatement, _amount, _gross_from_cost, _ratio, find_income_statement, period_phrase
+from .compare import TO_MILLIONS, IncomeStatement, _amount, _gross_from_cost, _ratio, find_income_statement, period_phrase, pick_risks, risk_shares
 from .metric_answer import _money, _moved
 
 MAX_POINTS = 6  # same cap as the generator's executive summary
-MIN_QUOTES = 2  # keep a word on the business and its risks however many companies there are
+MIN_QUOTES = 2  # when no risks can be read, keep a word on the business however many companies there are
 
 
 @dataclass
@@ -78,13 +79,47 @@ def _figures_claim(h: Headline) -> Claim:
     )
 
 
-def lead_with_figures(report: Report, headlines: list[Headline]) -> Report:
-    """Open an offline summary with one line of figures per filing, then its quotes."""
+def _company_risks(store: ChunkStore, headlines: list[Headline]) -> list[Claim]:
+    """One verbatim risk per company, each on a different theme while themes last."""
+    risks, shares = {}, {}
+    for h in headlines:
+        if h.company in risks:  # another filing of the same company
+            continue
+        chunks = store.get_chunks(h.statement.chunk.document_id)
+        found = pick_risks(chunks)
+        if found:
+            risks[h.company], shares[h.company] = found, risk_shares(chunks)
+    if len(risks) < 2:
+        return []
+
+    def lean(company: str, theme: str) -> float:
+        others = [s[theme] for c, s in shares.items() if c != company]
+        return shares[company][theme] - sum(others) / len(others)
+
+    # The clearest leanings choose first.
+    ranked = sorted(((lean(c, t), c, t) for c in risks for t in risks[c]), key=lambda r: -r[0])
+    chosen: dict[str, str] = {}
+    for fresh_only in (True, False):
+        for _, company, theme in ranked:
+            if company not in chosen and not (fresh_only and theme in chosen.values()):
+                chosen[company] = theme
+    claims = []
+    for company in risks:  # same order as the figures
+        risk = risks[company][chosen[company]]
+        claims.append(Claim(
+            statement=f"{company}: “{risk.quote}” [{risk.citation.chunk_id}]",
+            citations=[risk.citation], category=f"risk: {chosen[company].lower()}", rating="medium",
+        ))
+    return claims
+
+
+def add_company_lines(report: Report, headlines: list[Headline], store: ChunkStore) -> Report:
+    """Open an offline summary with one line of figures per filing, then one risk per company or, for one, its quotes."""
     if not headlines:
         return report
     quotes = [c for c in report.claims if not c.statement[:1].islower()]  # cut mid-sentence by a page break
     if len(headlines) > 1:  # a quote about one company's segment says little about all of them
         quotes = [c for c in quotes if c.category != "financials"]
     lead = [_figures_claim(h) for h in headlines]
-    claims = lead + quotes[: max(MIN_QUOTES, MAX_POINTS - len(lead))]
+    claims = lead + (_company_risks(store, headlines) or quotes[: max(MIN_QUOTES, MAX_POINTS - len(lead))])
     return report.model_copy(update={"claims": claims, "insufficient_evidence": False})

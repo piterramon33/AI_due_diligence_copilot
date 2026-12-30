@@ -54,8 +54,15 @@ def test_summary_of_all_filings_opens_with_each_companys_revenue(client, demo_st
     claims = body["report"]["claims"]
     for claim, company in zip(claims, FIGURES):
         _check_line(claim, company)
-    rest = claims[len(FIGURES):]
-    assert rest and all(c["category"] != "financials" and not c["statement"][0].islower() for c in rest)
+    risks = claims[len(FIGURES):]
+    assert [c["category"] for c in risks] == [  # one per company, in the same order as the figures
+        "risk: regulation and legal", "risk: competition", "risk: trade and geopolitics", "risk: supply chain",
+    ]
+    for claim, company in zip(risks, FIGURES):
+        quote = re.fullmatch(rf"{re.escape(company)}: “(.+)” \[(.+)\]", claim["statement"])
+        cited = demo_store.get_chunk(quote[2])
+        assert quote[1] in " ".join(cited.text.split())
+        assert cited.metadata["company"] == company and claim["citations"][0]["section"] == "Item 1A. Risk Factors"
     assert not any("100.0%" in c["statement"] for c in claims)
     shown = {s["citation"]["chunk_id"] for s in body["sources"]}
     assert all(ci["chunk_id"] in shown for c in claims for ci in c["citations"])
@@ -67,6 +74,7 @@ def test_summary_of_one_filing_opens_with_its_revenue(client, demo_store, compan
     claims = _summary(client, demo_store, DemoLLM(), ids)["report"]["claims"]
     _check_line(claims[0], company)
     assert 1 < len(claims) <= 6
+    assert not any(c["category"].startswith("risk:") for c in claims)  # nothing to set one filing against
 
 
 def test_a_real_model_gets_every_income_statement(client, demo_store):

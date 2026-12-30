@@ -347,6 +347,17 @@ def _risk_sentences(chunks: list[Chunk]) -> list[tuple[str, Chunk, bool]]:
     return out
 
 
+def risk_shares(chunks: list[Chunk]) -> dict[str, float]:
+    """Share of the filing's risk sentences that touch each theme."""
+    sentences = [s.lower() for s, _, _ in _risk_sentences(_risk_chunks(chunks)) if HARM_RE.search(s)]
+    shares = {}
+    for theme, patterns in RISK_THEMES.items():
+        terms, required = [re.compile(p) for p in patterns], re.compile(REQUIRED.get(theme, ""))
+        hits = sum(1 for s in sentences if required.search(s) and any(t.search(s) for t in terms))
+        shares[theme] = hits / len(sentences) if sentences else 0.0
+    return shares
+
+
 def pick_risks(chunks: list[Chunk]) -> dict[str, RiskQuote]:
     """Best sentence per theme. A sentence is used once, for the first theme that picks it."""
     sentences = _risk_sentences(_risk_chunks(chunks))
