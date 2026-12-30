@@ -62,6 +62,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--muted); font
 .badge.high { color: var(--high); background: var(--high-bg); }
 .badge.medium { color: var(--med); background: var(--med-bg); }
 .badge.low { color: var(--low); background: var(--low-bg); }
+.badge.plain { color: var(--muted); background: var(--bg); }
 .cat { font-size: 12px; color: var(--muted); font-weight: 600; }
 .stmt { margin: 4px 0 6px; }
 sup.ref { font-size: 11px; }
@@ -360,14 +361,23 @@ function statementHtml(text, refNums) {
   });
 }
 
-function renderResult(card, title, sub, body, sources) {
+// The rating means something different in each result, so only risks get the warning colors.
+const RATINGS = { risk_assessment: "severity", growth_opportunities: "impact", executive_summary: "importance" };
+function ratingBadge(rating, kind) {
+  if (kind) return `<span class="badge ${kind === "risk_assessment" ? esc(rating) : "plain"}">${esc(rating)} ${RATINGS[kind]}</span>`;
+  // In an answer it is how directly the source answers: flag only what falls short.
+  const short = { medium: "partial match", low: "weak match" }[rating];
+  return short ? `<span class="badge plain">${short}</span>` : "";
+}
+
+function renderResult(card, title, sub, body, sources, kind) {
   const refNums = new Map(), refCites = [];
   for (const c of body.claims) for (const ci of c.citations) {
     if (!refNums.has(ci.chunk_id)) { refNums.set(ci.chunk_id, refNums.size + 1); refCites.push(ci); }
   }
   const claims = body.claims.map((c) => `
     <li>
-      <span class="badge ${esc(c.rating)}">${esc(c.rating)}</span><span class="cat">${esc(c.category)}</span>
+      ${ratingBadge(c.rating, kind)}<span class="cat">${esc(c.category)}</span>
       <div class="stmt">${statementHtml(c.statement, refNums)}</div>
       <div class="cites">${c.citations.map((ci) => `<button class="cite" data-chunk="${esc(ci.chunk_id)}">[${refNums.get(ci.chunk_id)}] ${esc(citeLabel(ci))}</button>`).join("")}</div>
     </li>`).join("");
@@ -391,7 +401,7 @@ async function run(title, sub, path, payload, terms) {
   try {
     const r = await api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
     const body = r.answer || r.report;
-    renderResult(card, title, `${sub} · ${body.model || ""} · ${r.retrieval}`, body, r.sources);
+    renderResult(card, title, `${sub} · ${body.model || ""} · ${r.retrieval}`, body, r.sources, payload.kind);
   } catch (err) {
     card.innerHTML = `<h3>${esc(title)}</h3><div class="msg err">${esc(err.message)}</div>`;
   }
