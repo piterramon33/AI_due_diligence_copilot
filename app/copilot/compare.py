@@ -128,6 +128,13 @@ def _period_label(prefix: str, cell: str) -> str:
     return re.sub(r"\bEnded\b", "ended", text)
 
 
+def period_phrase(period: str) -> str:
+    """'Year ended June 30, 2026' -> 'the year ended June 30, 2026'; a bare '2026' -> 'fiscal 2026'."""
+    if re.search(r"\bended\b", period, re.I):
+        return f"the {period[0].lower()}{period[1:]}"
+    return f"fiscal {period}"
+
+
 @dataclass
 class TableRow:
     heading: str  # the last row without figures above this one, e.g. "Earnings per share:"

@@ -32,7 +32,8 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
   unknown IDs, or **numbers that don't appear in the cited passage**. The model gets one repair pass, and anything
   that still fails is shown as "dropped by the citation check".
 - **Three diligence reports** besides free-form Q&A: risk assessment (rated by severity), growth opportunities
-  and executive summary. Each one pools several targeted searches.
+  and executive summary. Each one pools several targeted searches. The executive summary also reads every selected
+  company's income statement, so it gives revenue, margin and profit for each one.
 - **Two companies side by side.** Pick two filings to compare revenue, margins and risks. Figures are read from each
   income statement, with the division behind every margin shown, and risks are quoted word for word by theme. Each one
   links to its page. This view uses no AI model.
