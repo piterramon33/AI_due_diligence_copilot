@@ -22,6 +22,8 @@ QUESTION_MARKER = "Answer this question from the sources:"
 QUANT_RE = re.compile(r"\b(how much|how many|what (was|were|is|are) (the )?(total|amount)|total|amount|spend|spent|revenue|sales|income|margin|cash)\b", re.I)
 ROWS_PER_TABLE = 2
 YEAR_RE = re.compile(r"^(19|20)\d\d$")
+# The revenue row of an "as a percentage of revenue" table.
+PERCENT_OF_REVENUE_RE = re.compile(r"(total )?(net )?(sales|revenues?): (?:[^;]*: )?100(\.0+)?\s*%?(;|\.$)", re.I)
 HEADLINE_ROWS = ["total net sales", "net sales", "revenue", "total revenue", "gross margin", "operating income", "net income"]
 
 
@@ -74,15 +76,16 @@ def table_rows(text: str) -> list[str]:
 class DemoLLM:
     model = "demo (offline, quotes sources)"
 
-    def __init__(self, max_claims: int = 3) -> None:
+    def __init__(self, max_claims: int = 3, headline_rows: bool = True) -> None:
         self.max_claims = max_claims
+        self.headline_rows = headline_rows  # open executive summaries with income statement rows found by search
         self._reports = ReportDemoLLM()
 
     def generate(self, *, system: str, prompt: str, schema: type):
         task = prompt.rsplit("</sources>", 1)[-1]
         if QUESTION_MARKER not in task:
             report = self._reports.generate(system=system, prompt=prompt, schema=schema)
-            if "executive summary" in task.lower() and "failed the citation check" not in task:
+            if self.headline_rows and "executive summary" in task.lower() and "failed the citation check" not in task:
                 report = self._add_headline_numbers(prompt, report)
             return report
         if "failed the citation check" in task:
@@ -135,7 +138,10 @@ class DemoLLM:
         """Lead an offline executive summary with the headline lines of the income statement."""
         found: dict[str, DraftClaim] = {}
         for chunk_id, body in SOURCE_RE.findall(prompt):
-            for row in table_rows(unescape(body)):
+            rows = table_rows(unescape(body))
+            if any(PERCENT_OF_REVENUE_RE.match(row) for row in rows):
+                continue  # "Revenue: 100.0%" says nothing about the company's size
+            for row in rows:
                 label = row.split(":", 1)[0].strip().lower()
                 if label in HEADLINE_ROWS and label not in found:
                     found[label] = DraftClaim(

@@ -14,6 +14,7 @@ from app.demo import REPO_URL, comparison_questions, public_demo, sample_questio
 from app.copilot.metric_answer import NAME as STATEMENTS, answer_from_statements
 from app.copilot.qa import Answer, answer_question
 from app.copilot.retrieve import QUESTION_K, get_retriever, pool_for_report
+from app.copilot.summary import add_statements, lead_with_figures, read_headlines
 from app.generation import LLMOutputError, OllamaLLM, LLMRefusal, Report, ReportGenerator, ReportKind, StructuredLLM, get_llm
 from app.generation.types import ChunkLike, Citation
 from app.models import Chunk
@@ -191,7 +192,14 @@ def report(
     retriever.prepare()
     chunks = pool_for_report(retriever, req.kind, req.document_ids or None)
     company = _company(store, req.document_ids, req.company)
+    headlines = read_headlines(store, req.document_ids or None) if req.kind is ReportKind.SUMMARY else []
+    offline = bool(headlines) and isinstance(llm, DemoLLM)
+    if offline:
+        llm = DemoLLM(headline_rows=False)  # the figures come from `headlines` instead
+    chunks = add_statements(chunks, headlines)
     result = _run_llm(lambda: ReportGenerator(llm).generate(req.kind, company, chunks))
+    if offline:
+        result = lead_with_figures(result, headlines)
     return ReportResponse(report=result, sources=_sources(chunks), retrieval=retriever.name)
 
 

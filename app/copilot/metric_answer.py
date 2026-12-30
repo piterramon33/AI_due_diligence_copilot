@@ -21,7 +21,7 @@ from app.models import Chunk, Document
 from app.retrieval.routing import companies_in, company_aliases
 from app.storage import ChunkStore
 
-from .compare import YEAR_RE, Figure, IncomeStatement, _amount, _gross_from_cost, _months, _ratio, find_income_statement
+from .compare import YEAR_RE, Figure, IncomeStatement, _amount, _gross_from_cost, _months, _ratio, find_income_statement, period_phrase
 from .filing_facts import FACTS, Fact
 from .qa import Answer
 
@@ -220,9 +220,7 @@ def _detail(e: _Entry, q: MetricQuestion) -> str:
     if e.fact and e.fact.quote:
         return f"{e.company}: “{e.fact.quote}”"
     row = e.fact or e.statement.rows[q.row]
-    period = re.sub(r"^Year ended", "the year ended", e.statement.period)
-    if not period.startswith("the "):
-        period = f"fiscal {period}"
+    period = period_phrase(e.statement.period)
     when = f"at the end of {period}" if q.row == "cash" else f"in {period}"
     if q.ratio:
         text = f"{e.company}: {q.label} of {f.value:.1f}% {when}"
