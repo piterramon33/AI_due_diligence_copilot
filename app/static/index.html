@@ -220,33 +220,36 @@ async function loadStatus() {
   try {
     const s = await api("/api/status");
     if (s.public_demo) $("#publicNote").style.display = "";
-    renderSamples(docs.some((d) => d.metadata?.demo) ? s.sample_questions || [] : []);
+    renderSamples(docs.some((d) => d.metadata?.demo) ? s.sample_questions || [] : [], s.comparison_questions || []);
     const llm = s.llm_ready ? `<b>${esc(s.llm_model || s.llm_provider)}</b>` : `<span style="color:var(--high)">${esc(s.llm_problem)}</span>`;
     $("#status").innerHTML = `Search: <b>${esc(s.retrieval)}</b> · Model: ${llm}`;
   } catch (e) { $("#status").textContent = "Server not reachable: " + e.message; }
 }
 
+const ACROSS = "all four companies";
 let samplesShown = false;
-function renderSamples(qs) {
+function renderSamples(qs, across) {
   if (samplesShown || !qs.length) return;
   samplesShown = true;
   const box = $("#samples");
   box.innerHTML = "";
-  // One row per preloaded filing; a sample question is asked of its own filing only.
+  // One row for questions across every sample, then one per preloaded filing, asked of that filing only.
   const groups = new Map();
+  if (across.length) groups.set(ACROSS, across);
   for (const q of qs) (groups.get(q.company) || groups.set(q.company, []).get(q.company)).push(q);
   for (const [company, items] of groups) {
     const row = document.createElement("div");
     row.className = "samples-row";
-    row.innerHTML = `<span class="empty">Try ${esc(company.split(" ")[0].replace(/,$/, ""))}:</span>`;
+    row.innerHTML = `<span class="empty">Try ${esc(company === ACROSS ? company : company.split(" ")[0].replace(/,$/, ""))}:</span>`;
     for (const q of items) {
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = q.question;
       b.onclick = () => {
         $("#question").value = q.question;
-        if (!docs.some((d) => d.document_id === q.document_id)) return;
-        run(q.question, `Answer · ${company}`, "/api/ask", { question: q.question, document_ids: [q.document_id] }, q.question);
+        const ids = q.document_ids || [q.document_id];
+        if (!ids.every((id) => docs.some((d) => d.document_id === id))) return;
+        run(q.question, `Answer · ${company}`, "/api/ask", { question: q.question, document_ids: ids }, q.question);
       };
       row.appendChild(b);
     }
