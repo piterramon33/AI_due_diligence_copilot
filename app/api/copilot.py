@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 
 from app.copilot.compare import Comparison, compare_filings
 from app.copilot.demo_llm import DemoLLM
-from app.demo import REPO_URL, public_demo, sample_questions
+from app.demo import REPO_URL, comparison_questions, public_demo, sample_questions
+from app.copilot.metric_answer import NAME as STATEMENTS, answer_from_statements
 from app.copilot.qa import Answer, answer_question
 from app.copilot.retrieve import QUESTION_K, get_retriever, pool_for_report
 from app.generation import LLMOutputError, OllamaLLM, LLMRefusal, Report, ReportGenerator, ReportKind, StructuredLLM, get_llm
@@ -156,6 +157,7 @@ def status(store: ChunkStore = Depends(get_store)) -> dict:
         "llm_problem": problem,
         "documents": len(store.list_documents()),
         "sample_questions": sample_questions(store),
+        "comparison_questions": comparison_questions(store),
         "repo_url": REPO_URL,
         "public_demo": public_demo(),
     }
@@ -167,6 +169,11 @@ def ask(
     store: ChunkStore = Depends(get_store),
     llm: StructuredLLM = Depends(get_ui_llm),
 ) -> AskResponse:
+    # "Which company grew faster?" needs the same figure from every filing, so read it instead of searching for it.
+    from_statements = answer_from_statements(req.question, store, req.document_ids or None)
+    if from_statements:
+        answer, chunks = from_statements
+        return AskResponse(answer=answer, sources=_sources(chunks), retrieval=STATEMENTS)
     retriever = get_retriever(store)
     retriever.prepare()
     chunks = retriever.search(req.question, req.document_ids or None, QUESTION_K)

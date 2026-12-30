@@ -99,6 +99,22 @@ DEMO_FILINGS = [
 ]
 
 
+# Asked of all the preloaded filings at once; answered from their income statements (app/copilot/metric_answer.py).
+COMPARISON_QUESTIONS = (
+    "Which company grew revenue fastest?",
+    "Which company has the highest net margin?",
+    "Did Apple or Microsoft earn more net income?",
+)
+
+
+def comparison_questions(store: ChunkStore) -> list[dict]:
+    """Example questions across every preloaded filing, or none when one of them is missing."""
+    ids = {d.metadata.get("source_url"): d.document_id for d in store.list_documents()}
+    if not all(f.source_url in ids for f in DEMO_FILINGS):
+        return []
+    return [{"question": q, "document_ids": [ids[f.source_url] for f in DEMO_FILINGS]} for q in COMPARISON_QUESTIONS]
+
+
 def sample_questions(store: ChunkStore) -> list[dict]:
     """Example questions for the preloaded filings that are in the store, each tied to its document."""
     by_source = {d.metadata.get("source_url"): d for d in store.list_documents() if d.metadata.get("demo")}
