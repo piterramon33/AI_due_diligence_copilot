@@ -9,11 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.copilot.compare import Comparison, compare_filings
-from app.copilot.demo_llm import DemoLLM
+from app.copilot.demo_llm import QUANT_RE, DemoLLM
 from app.demo import REPO_URL, comparison_questions, public_demo, sample_questions
 from app.copilot.metric_answer import NAME as STATEMENTS, answer_from_statements
+from app.copilot.plain_question import answer_plain_question, closest_passages_note, nothing_found_note, search_plan
 from app.copilot.qa import Answer, answer_question
-from app.copilot.retrieve import QUESTION_K, get_retriever, pool_for_report
+from app.copilot.retrieve import QUESTION_K, KeywordRetriever, get_retriever, pool_for_report
+from app.copilot.spanish import to_english
 from app.copilot.summary import add_company_lines, add_statements, read_headlines
 from app.generation import LLMOutputError, OllamaLLM, LLMRefusal, Report, ReportGenerator, ReportKind, StructuredLLM, get_llm
 from app.generation.types import ChunkLike, Citation
@@ -171,14 +173,27 @@ def ask(
     llm: StructuredLLM = Depends(get_ui_llm),
 ) -> AskResponse:
     # "Which company grew faster?" needs the same figure from every filing, so read it instead of searching for it.
-    from_statements = answer_from_statements(req.question, store, req.document_ids or None)
+    # Same for the short questions about one company or its risks.
+    from_statements = answer_from_statements(req.question, store, req.document_ids or None) or answer_plain_question(
+        req.question, store, req.document_ids or None
+    )
     if from_statements:
         answer, chunks = from_statements
         return AskResponse(answer=answer, sources=_sources(chunks), retrieval=STATEMENTS)
     retriever = get_retriever(store)
     retriever.prepare()
-    chunks = retriever.search(req.question, req.document_ids or None, QUESTION_K)
-    answer = _run_llm(lambda: answer_question(llm, req.question, chunks))
+    plan = search_plan(req.question, store, req.document_ids or None)
+    if isinstance(retriever, KeywordRetriever):
+        chunks = retriever.search(plan.query, plan.document_ids, QUESTION_K)
+    else:  # hybrid search does its own company routing
+        chunks = retriever.search(to_english(req.question), req.document_ids or None, QUESTION_K)
+    offline = isinstance(llm, DemoLLM)  # it matches words, so it needs the same ones as the search
+    answer = _run_llm(lambda: answer_question(llm, plan.query if offline else req.question, chunks))
+    answer.question = req.question
+    # A single shared word is weak; for "how much" questions so is that plus any number in the sentence.
+    weak = {"low", "medium"} if QUANT_RE.search(plan.query) else {"low"}
+    if offline and all(c.rating in weak for c in answer.claims):
+        answer.note = closest_passages_note(req.question) if answer.claims else nothing_found_note(req.question)
     return AskResponse(answer=answer, sources=_sources(chunks), retrieval=retriever.name)
 
 
