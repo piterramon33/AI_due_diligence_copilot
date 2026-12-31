@@ -34,6 +34,7 @@ class Answer(BaseModel):
     rejected: list[RejectedClaim] = Field(default_factory=list)
     insufficient_evidence: bool = False
     model: str | None = None
+    note: str | None = None  # shown above the claims: what the answer leaves out, or why there is none
 
 
 def answer_question(

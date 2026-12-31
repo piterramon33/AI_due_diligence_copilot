@@ -30,7 +30,7 @@ MODEL = "figures read from the filings, no AI model"
 
 # --- Reading the question -----------------------------------------------------
 
-_REV = r"(?:revenues?|(?:net )?sales|ingresos|ventas(?: netas)?)"
+_REV = r"(?:revenues?|(?:net )?sales|ingresos|ventas(?: netas)?|facturacion|facturo|facturaron|vendio|vendieron)"
 _RND = r"(?:r ?& ?d|research and development|investigacion y desarrollo)(?: (?:spending|expenses?|costs?|investment))?"
 _OWN = r"(?:(?:of|its|their|own|common) )*"
 # (label, row in the income statement or key in FACTS, is a ratio, pattern). Longer names first: the first match is taken out.
@@ -40,7 +40,7 @@ METRICS: list[tuple[str, str, bool, str]] = [
     ("R&D spending", "rnd", False, _RND),
     ("gross margin", "gross", True, r"gross (?:profit )?margins?|margen(?:es)? brutos?"),
     ("operating margin", "operating", True, r"operating (?:income |profit )?margins?|margen(?:es)? operativos?"),
-    ("net margin", "net", True, r"net (?:income |profit )?margins?|margen(?:es)? netos?"),
+    ("net margin", "net", True, r"net (?:income |profit )?margins?|margen(?:es)? netos?|profitable|profitability|rentables?|rentabilidad"),
     ("diluted earnings per share", "eps", False,
      r"(?:diluted )?(?:(?:earnings|net income|profits?) per (?:diluted )?share|eps)"
      r"|(?:ganancias?|beneficios?|utilidad(?:es)?) (?:diluid[ao]s? )?por accion(?: diluid[ao]s?)?"),
@@ -52,9 +52,9 @@ METRICS: list[tuple[str, str, bool, str]] = [
     ("share buybacks", "buybacks", False,
      rf"(?:share|stock) (?:buybacks?|repurchases?)|buybacks?|(?:buying|bought|buy) back {_OWN}stock"
      rf"|repurchas(?:e|ed|es|ing) {_OWN}stock|recompras?(?: de (?:sus )?(?:propias )?acciones)?"),
-    ("number of employees", "employees", False, r"(?:number of )?employees|headcount|(?:numero de |cantidad de )?empleados"),
+    ("number of employees", "employees", False, r"(?:number of )?employees|headcount|people work(?:ing)?|(?:numero de |cantidad de )?empleados|(?:personas|gente) trabajan?"),
     ("operating income", "operating", False, r"operating (?:income|profits?)|income from operations|(?:resultado|ingreso|beneficio) operativo"),
-    ("net income", "net", False, r"net (?:income|earnings|profits?)|(?:ganancia|utilidad|beneficio|resultado) net[ao]"),
+    ("net income", "net", False, r"net (?:income|earnings|profits?)|(?:ganancia|utilidad|beneficio|resultado)s? net[ao]s?|earnings|profits?|ganancias?|gano|ganaron"),
     ("cash and cash equivalents", "cash", False,
      r"cash and (?:cash )?equivalents|cash(?: balances?| on hand)?|(?:efectivo|caja)(?: y equivalentes(?: de efectivo)?)?"),
     ("revenue", "revenue", False, _REV),
@@ -75,14 +75,15 @@ WHICH = _words("which what who que cual quien")
 GROUP = _words("company companies one empresa empresas compania companias")
 NEUTRAL = _words(
     "the a an of in on for to and or vs versus than between by with from each both these those its their it they did does do "
-    "was were is are has have had earns generates makes reports spends how much compare compared comparison earn earned generate generated make made report "
+    "was were is are has have had many this at earns generates makes reports spends how much compare compared comparison earn earned generate generated make made report "
     "reported spend spent year years fiscal fy latest last recent annual total rate percent percentage dollars figures "
     "el la los las de del en y o entre por con su sus cada una un fue tuvo tuvieron tiene cuanto como compara comparar "
     "ano anos ultimo ejercicio total tasa porcentaje rapido "
+    "cuales cuantos cuantas cuanta fue fueron es son al gasto gastaron gasta gastan invirtio tienen este esta "
     "at end hold holds held al fin final cierre tenia tenian tienen"
 )
 # "Which company generated more cash?" isn't about the balance, nor "spends more on employees" about headcount.
-FLOW = _words("earns generates makes spends earn earned generate generated make made spend spent")
+FLOW = _words("earns generates makes spends earn earned generate generated make made spend spent gasto gastaron gasta gastan")
 BALANCES = {"cash", "employees"}
 
 
@@ -105,8 +106,17 @@ def _plain(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9&]+", text))
 
 
-def parse_question(question: str, companies: list[str]) -> MetricQuestion | None:
-    """What to compare, or None when this isn't purely a comparison of one income statement figure."""
+@dataclass(frozen=True)
+class Reading:
+    """A question taken apart: the companies and metrics it names, its years, and every other word."""
+
+    companies: tuple[str, ...]
+    metrics: tuple[tuple[str, str, bool, str], ...]
+    years: frozenset[int]
+    left: frozenset[str]
+
+
+def read_question(question: str, companies: list[str]) -> Reading:
     text = _plain(question)
     named = companies_in(text, companies)
     for alias in sorted({a for n in named for a in company_aliases(n)}, key=len, reverse=True):
@@ -116,15 +126,23 @@ def parse_question(question: str, companies: list[str]) -> MetricQuestion | None
     # "bought back the most stock" -> "most buybacks"
     text = re.sub(r"\b(?:bought|buy|buying|repurchased) (?:back )?(?:the )?(more|most|less|least) (?:of )?(?:its |their )?(?:own )?stock\b", r"\1 buybacks", text)
 
-    metric = None
+    metrics = []
     for candidate in METRICS:
         text, hits = re.subn(rf"\b(?:{candidate[3]})\b", " ", text)
-        if hits and metric:
-            return None  # two metrics in one question
         if hits:
-            metric = candidate
-    years = {int(y) for y in re.findall(r"\b(?:fy ?)?(20\d\d)\b", text)}
-    left = set(re.sub(r"\b(?:fy ?)?20\d\d\b", " ", text).split())
+            metrics.append(candidate)
+    years = frozenset(int(y) for y in re.findall(r"\b(?:fy ?)?(20\d\d)\b", text))
+    left = frozenset(re.sub(r"\b(?:fy ?)?20\d\d\b", " ", text).split())
+    return Reading(tuple(named), tuple(metrics), years, left)
+
+
+def parse_question(question: str, companies: list[str]) -> MetricQuestion | None:
+    """What to compare, or None when this isn't purely a comparison of one income statement figure."""
+    read = read_question(question, companies)
+    named, years, left = read.companies, read.years, read.left
+    if len(read.metrics) > 1:
+        return None  # two metrics in one question
+    metric = read.metrics[0] if read.metrics else None
     if len(years) > 1 or left - (GREW | FELL | HIGH | LOW | WHICH | GROUP | NEUTRAL):
         return None
 
@@ -146,7 +164,7 @@ def parse_question(question: str, companies: list[str]) -> MetricQuestion | None
         return None
     if not ratio and not (growth or fell) and left & {"percent", "percentage", "porcentaje", "rate", "tasa"}:
         return None
-    return MetricQuestion(label, row, ratio, growth or fell, low or fell, tuple(named), next(iter(years), None))
+    return MetricQuestion(label, row, ratio, growth or fell, low or fell, named, next(iter(years), None))
 
 
 # --- Finding the figures ------------------------------------------------------
@@ -248,6 +266,23 @@ def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
 
 
+def _entries(q: MetricQuestion, by_company: dict[str, list[Document]], store: ChunkStore) -> tuple[list[_Entry], list[str]]:
+    """The asked figure of each company, and the companies whose filing has none that can be used."""
+    entries, missing = [], []
+    for company, docs in by_company.items():
+        s = _annual_statement(docs, store, q.year)
+        fact = None
+        if s and q.row in FACTS:
+            fact = FACTS[q.row](store.get_chunks(s.chunk.document_id), s, _year(s))
+        figure = _fact_figure(fact) if q.row in FACTS else (_ratio if q.ratio else _amount)(s, q.row)
+        has_unit = figure and (q.ratio or (fact and fact.unit == "count") or "$" in (fact.chunk if fact else s.chunk).text)
+        if figure and (figure.change is not None if q.growth else has_unit):
+            entries.append(_Entry(company, s, figure, fact))
+        else:
+            missing.append(company)
+    return entries, missing
+
+
 def answer_from_statements(
     question: str, store: ChunkStore, document_ids: list[str] | None = None
 ) -> tuple[Answer, list[Chunk]] | None:
@@ -260,18 +295,7 @@ def answer_from_statements(
     if not q:
         return None
 
-    entries, missing = [], []
-    for company in q.companies or by_company:
-        s = _annual_statement(by_company[company], store, q.year)
-        fact = None
-        if s and q.row in FACTS:
-            fact = FACTS[q.row](store.get_chunks(s.chunk.document_id), s, _year(s))
-        figure = _fact_figure(fact) if q.row in FACTS else (_ratio if q.ratio else _amount)(s, q.row)
-        has_unit = figure and (q.ratio or (fact and fact.unit == "count") or "$" in (fact.chunk if fact else s.chunk).text)
-        if figure and (figure.change is not None if q.growth else has_unit):
-            entries.append(_Entry(company, s, figure, fact))
-        else:
-            missing.append(company)
+    entries, missing = _entries(q, {c: by_company[c] for c in q.companies or by_company}, store)
     if len(entries) < 2 or (q.companies and missing):
         return None
 
