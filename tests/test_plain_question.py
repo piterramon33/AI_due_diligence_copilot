@@ -30,6 +30,16 @@ def demo_store():
     ("cuantos empleados tiene microsoft", ["Microsoft", "223,000"]),
     ("¿Cuál fue la ganancia neta de Microsoft?", ["Microsoft", "$133,749 million"]),
     ("¿Cuánto gastó NVIDIA en investigación y desarrollo?", ["NVIDIA", "$18,497 million"]),
+    ("How much free cash flow does Apple have?", ["145,097 − 9,041", "$136,056 million"]),
+    ("¿Cuánta deuda tiene Tesla?", ["1,640 + 6,736", "$8,376 million", "at the end of"]),
+    ("What are NVIDIA's total assets?", ["$206,803 million"]),
+    ("How many cars did Tesla deliver?", ["1.64 million consumer vehicles"]),
+    ("¿Quién es el CEO de Apple?", ["signed by John Ternus"]),
+    ("Who is the CEO of NVIDIA?", ["signed by Jen-Hsun Huang"]),
+    ("Does Tesla pay dividends?", ["never declared or paid cash dividends"]),
+    ("Apple dividend", ["$0.27 per share"]),
+    ("What are NVIDIA's biggest customers?", ["22% of total revenue"]),
+    ("What is Apple's market cap?", ["held by non-affiliates", "$3,647,099,000,000"]),
     ("What does Apple do?", ["designs, manufactures and markets smartphones"]),
 ])
 def test_one_company(demo_store, question, parts):
@@ -70,7 +80,11 @@ def test_no_investment_advice(demo_store):
     "What was Azure revenue?",
     "How does Apple compete with Google?",
     "What are the main supply chain risks?",
-    "What is Apple's market cap?",
+    "How many cars did Apple deliver?",
+    "How many cars did Tesla deliver in 2019?",
+    "Who are Apple's largest customers?",
+    "What are Tesla's risks with customers?",
+    "What is Apple's long-term debt?",
     "What was Tesla's net income in 2020?",
     "How much revenue did Microsoft get from OpenAI?",
 ])
@@ -100,7 +114,18 @@ def test_api_flags_weak_answers(client):
 
     preload(client.app.dependency_overrides[dep]())
     ask = lambda q: client.post("/api/ask", json={"question": q}).json()["answer"]  # noqa: E731
-    assert "may not answer" in ask("What is Apple's market cap?")["note"]
+    for weak in ("How many cars did Apple deliver?", "How many stores does Apple have?", "What is Tesla's stock price?"):
+        assert "may not answer" in ask(weak)["note"], weak
     assert "Probá" in ask("hola")["note"]
     strong = ask("How much did Azure and other cloud services revenue grow?")
     assert strong["claims"] and strong["note"] is None and strong["question"].startswith("How much did Azure")
+
+
+def test_sample_questions_are_not_flagged_as_weak(client):
+    from app.api.documents import get_store as dep  # same dependency the client overrides
+
+    preload(client.app.dependency_overrides[dep]())
+    for sample in client.get("/api/status").json()["sample_questions"]:
+        body = {"question": sample["question"], "document_ids": [sample["document_id"]]}
+        note = client.post("/api/ask", json=body).json()["answer"]["note"]
+        assert "may not answer" not in (note or ""), sample["question"]

@@ -20,9 +20,12 @@ from app.storage import ChunkStore
 
 from .compare import pick_risks, risk_shares
 from .metric_answer import (
-    BALANCES, DEFAULT_METRIC, FELL, FLOW, GREW, GROUP, HIGH, LOW, MODEL, NEUTRAL, NOTES, WHICH, MetricQuestion, _and, _detail, _entries, _words, read_question,
+    BALANCES, DEFAULT_METRIC, FELL, FLOW, GREW, GROUP, HIGH, LOW, MODEL, NEUTRAL, NOTES, NOTES_ES, WHICH, MetricQuestion,
+    _and, _detail, _entries, _plain, _words, read_question,
 )
 from .qa import Answer
+from .quoted_answers import TOPICS, quote_claim
+from .retrieve import tokenize
 from .spanish import is_spanish, plain, to_english
 from .summary import _company_risks, _figures_claim, read_headlines
 
@@ -98,7 +101,7 @@ def _figures(question: str, metric: tuple, growth: bool, year: int | None, by_co
         return None
     claims = [Claim(statement=f"{_detail(e, q)} [{e.figure.citation.chunk_id}]", citations=[e.figure.citation],
                     category="figures", rating="high") for e in entries]
-    return _answer(question, claims, store, NOTES.get(row) if row != "eps" else None)
+    return _answer(question, claims, store, (NOTES_ES if is_spanish(question) else NOTES).get(row) if row != "eps" else None)
 
 
 def _risks(question: str, by_company: dict, store: ChunkStore):
@@ -125,12 +128,47 @@ def _business(question: str, by_company: dict, store: ChunkStore):
     return _answer(question, claims, store) if claims else None
 
 
+def _topic(question: str, companies: list[str]):
+    """The one-sentence topic the question asks about, when it asks nothing else."""
+    text = _plain(question)
+    for topic in TOPICS:
+        if topic.asked.search(text) and topic.needs.search(text):
+            read = read_question(topic.asked.sub(" ", text), companies)
+            if not read.metrics and read.left - TALK - topic.extra <= WHICH | NEUTRAL:
+                return topic, read.companies, read.years
+    return None
+
+
+def _quotes(question: str, topic, by_company: dict, years: frozenset[int], store: ChunkStore):
+    claims, without = [], []
+    for company, docs in by_company.items():
+        claim = quote_claim(company, topic, store.get_chunks(docs[0].document_id))
+        if claim and all(str(y) in claim.statement for y in years):
+            claims.append(claim)
+        else:
+            without.append(company)
+    if not claims:
+        return None
+    spanish = is_spanish(question)
+    notes = [topic.note[spanish]] if topic.note else []
+    if without:
+        names = _and(without).rstrip(".")
+        notes.append(f"Sin una frase clara sobre esto: {names}." if spanish else f"No clear sentence on this from: {names}.")
+    return _answer(question, claims, store, " ".join(notes) or None)
+
+
 def answer_plain_question(question: str, store: ChunkStore, document_ids: list[str] | None = None) -> tuple[Answer, list[Chunk]] | None:
     """(answer, cited chunks), or None to let search answer."""
     by_company = _by_company(store, document_ids)
     if not by_company:
         return None
     missing = _missing_companies(question, list(by_company))
+    asked_topic = _topic(question, [*by_company, *missing])
+    if asked_topic:
+        topic, named, years = asked_topic
+        if missing:
+            return _answer(question, [], store, _not_loaded(question, missing, list(by_company)))
+        return _quotes(question, topic, {c: by_company[c] for c in named or by_company}, years, store)
     read = read_question(question, [*by_company, *missing])
     left = read.left - TALK
     metric = read.metrics[0] if len(read.metrics) == 1 else None
@@ -186,6 +224,27 @@ def search_plan(question: str, store: ChunkStore, document_ids: list[str] | None
             query = re.sub(rf"(?<![\w&]){words}(?:['’]s?)?(?![\w&])", " ", query, flags=re.I)
     query = re.sub(r"\bCEO\b", "Chief Executive Officer", expand_abbreviations(query), flags=re.I)
     return SearchPlan(" ".join(query.split()), document_ids)
+
+
+# Words of a question that say nothing about its subject.
+FILLER = _words("much many share come came comes main key biggest total amount year last fiscal say says there get got change changed did would could "
+                "should about during any some most more than have lose")
+WANTS_NUMBER_RE = re.compile(r"\b(?:how much|how many|revenue|sales|price|rate|percent(?:age)?)\b", re.I)
+MIN_COVERED = 0.6
+
+
+def is_weak(query: str, claims: list[Claim]) -> bool:
+    """Whether the best quote misses too much of what was asked to pass for an answer. Compares word beginnings,
+    so "risks" meets "risk" and "manufacturing" meets "manufacture"."""
+    asked = {t[:5] for t in tokenize(query) if t not in FILLER and not t.isdigit()}
+    if not claims or not asked:
+        return True
+    quote = re.sub(r"\[doc_[^\]]*\]", "", claims[0].statement)
+    figures = re.sub(r"\b(?:January|February|March|April|May|June|July|August|September|October|November|December) \d+\b|\b(?:19|20)\d\d\b|\bNotes? \d+", "", quote)
+    if WANTS_NUMBER_RE.search(query) and not re.search(r"\d", figures):
+        return True
+    said = {t[:5] for t in tokenize(quote)}
+    return len(asked & said) / len(asked) < MIN_COVERED
 
 
 def closest_passages_note(question: str) -> str:

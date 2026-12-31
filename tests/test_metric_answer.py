@@ -79,6 +79,8 @@ def test_eval_questions_are_answered_right_or_left_to_search(demo_store, q):
     ("Which company has the most cash?", ["Apple", "Microsoft", "$20,935 million", "Tesla", "NVIDIA", "$10,605 million"]),
     ("Which company grew operating cash flow fastest?", ["NVIDIA", "up 60.3%", "Microsoft", "up 34.4%", "Apple", "up 30.2%", "Tesla", "down 1.2%"]),
     ("Which company grew capex the most?", ["NVIDIA", "up 86.7%", "Microsoft", "up 79.6%", "Tesla", "down 24.8%", "Apple", "down 28.9%"]),
+    ("Which company has the most free cash flow?", ["Apple", "$136,056 million", "NVIDIA", "$96,676 million", "Microsoft", "Tesla", "$6,220 million"]),
+    ("Which company has the most debt?", ["Apple", "$80,111 million", "Microsoft", "$40,294 million", "NVIDIA", "Tesla", "$8,376 million"]),
     ("Which company bought back the most stock?", ["Apple", "NVIDIA", "Microsoft", "Left out", "Tesla"]),
 ])
 def test_other_wordings(demo_store, question, parts):
@@ -91,7 +93,6 @@ def test_other_wordings(demo_store, question, parts):
     "Which grew faster, Apple or Amazon?",  # Amazon isn't loaded
     "Which company grew faster than Apple?",
     "Did Apple grow faster?",
-    "Which company has the most free cash flow?",
     "Which company generated the most cash?",  # a flow, not the balance
     "Which company has the most cash and marketable securities?",
     "Which company spends the most on employees?",

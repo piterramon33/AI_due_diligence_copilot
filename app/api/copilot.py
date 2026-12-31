@@ -9,10 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from app.copilot.compare import Comparison, compare_filings
-from app.copilot.demo_llm import QUANT_RE, DemoLLM
+from app.copilot.demo_llm import DemoLLM
 from app.demo import REPO_URL, comparison_questions, public_demo, sample_questions
 from app.copilot.metric_answer import NAME as STATEMENTS, answer_from_statements
-from app.copilot.plain_question import answer_plain_question, closest_passages_note, nothing_found_note, search_plan
+from app.copilot.plain_question import answer_plain_question, closest_passages_note, is_weak, nothing_found_note, search_plan
 from app.copilot.qa import Answer, answer_question
 from app.copilot.retrieve import QUESTION_K, KeywordRetriever, get_retriever, pool_for_report
 from app.copilot.spanish import to_english
@@ -190,9 +190,7 @@ def ask(
     offline = isinstance(llm, DemoLLM)  # it matches words, so it needs the same ones as the search
     answer = _run_llm(lambda: answer_question(llm, plan.query if offline else req.question, chunks))
     answer.question = req.question
-    # A single shared word is weak; for "how much" questions so is that plus any number in the sentence.
-    weak = {"low", "medium"} if QUANT_RE.search(plan.query) else {"low"}
-    if offline and all(c.rating in weak for c in answer.claims):
+    if offline and is_weak(plan.query, answer.claims):
         answer.note = closest_passages_note(req.question) if answer.claims else nothing_found_note(req.question)
     return AskResponse(answer=answer, sources=_sources(chunks), retrieval=retriever.name)
 
