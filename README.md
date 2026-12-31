@@ -43,7 +43,7 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
   operating income, margins, R&D, diluted EPS, operating or free cash flow, capex, cash, debt, assets, employees or share
   buybacks across companies skips search: the figures come from each filing's statements, or from the sentence that states them, quoted
   word for word. Anything else ("cloud revenue", "why") still goes to search.
-- **Short questions, in English or Spanish.** "Apple revenue", "Tesla risks", "Who is the CEO of NVIDIA?" or "¿Cuánta deuda
+- **Short questions, in English or Spanish.** "Apple revenue", "iPhone sales", "NVIDIA revenue by region", "Tesla risks", "Who is the CEO of NVIDIA?" or "¿Cuánta deuda
   tiene Tesla?" are answered from the filing itself too. If a company isn't loaded the app says so, and without an AI
   model it warns when all it found is loosely related passages.
 - **An evaluation set** of 67 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes

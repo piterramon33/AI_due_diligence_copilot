@@ -21,11 +21,12 @@ from app.storage import ChunkStore
 from .compare import pick_risks, risk_shares
 from .metric_answer import (
     BALANCES, DEFAULT_METRIC, FELL, FLOW, GREW, GROUP, HIGH, LOW, MODEL, NEUTRAL, NOTES, NOTES_ES, WHICH, MetricQuestion,
-    _and, _detail, _entries, _plain, _words, read_question,
+    _and, _annual_statement, _detail, _entries, _plain, _words, _year, read_question,
 )
 from .qa import Answer
 from .quoted_answers import TOPICS, quote_claim
 from .retrieve import tokenize
+from .revenue_lines import parse_line_question, line_claims
 from .spanish import is_spanish, plain, to_english
 from .summary import _company_risks, _figures_claim, read_headlines
 
@@ -157,6 +158,20 @@ def _quotes(question: str, topic, by_company: dict, years: frozenset[int], store
     return _answer(question, claims, store, " ".join(notes) or None)
 
 
+def _revenue_lines(question: str, q, by_company: dict, years: frozenset[int], store: ChunkStore):
+    claims = []
+    for company, docs in by_company.items():
+        statement = _annual_statement(docs, store, None)
+        if statement and years <= {_year(statement), _year(statement) - 1}:
+            claims += line_claims(company, q, store.get_chunks(statement.chunk.document_id), statement, _year(statement))
+    if not claims:
+        return None
+    note = None
+    if q.units:
+        note = "El informe da las ventas en dinero, no en unidades." if is_spanish(question) else "The filing gives sales in money, not in units."
+    return _answer(question, claims, store, note)
+
+
 def answer_plain_question(question: str, store: ChunkStore, document_ids: list[str] | None = None) -> tuple[Answer, list[Chunk]] | None:
     """(answer, cited chunks), or None to let search answer."""
     by_company = _by_company(store, document_ids)
@@ -191,7 +206,10 @@ def answer_plain_question(question: str, store: ChunkStore, document_ids: list[s
     if advice:
         asked = "overview"
     if not asked:
-        return None
+        line = parse_line_question(read)
+        if line and missing:
+            return _answer(question, [], store, _not_loaded(question, missing, list(by_company)))
+        return _revenue_lines(question, line, {c: by_company[c] for c in read.companies or by_company}, read.years, store) if line else None
     if missing:
         return _answer(question, [], store, _not_loaded(question, missing, list(by_company)))
 
