@@ -40,6 +40,16 @@ def demo_store():
     ("Apple dividend", ["$0.27 per share"]),
     ("What are NVIDIA's biggest customers?", ["22% of total revenue"]),
     ("What is Apple's market cap?", ["held by non-affiliates", "$3,647,099,000,000"]),
+    ("What is Apple's iPhone revenue?", ["Apple", "$254,098 million", "up 21.2%", "53.1% of total revenue"]),
+    ("iPhone sales", ["Apple", "$254,098 million"]),
+    ("¿Cuánto vendió Apple de iPhone?", ["$254,098 million"]),
+    ("Apple revenue in China", ["$82,378 million"]),
+    ("What was NVIDIA's revenue from China?", ["$19,677 million", "down 21.4%"]),
+    ("data center revenue", ["NVIDIA", "$193,737 million"]),
+    ("¿Cuánto vendió Tesla en energía?", ["$12,771 million"]),
+    ("What was Tesla's automotive revenue?", ["Total automotive revenues", "$69,526 million"]),
+    ("LinkedIn revenue", ["Microsoft", "$19,817 million"]),
+    ("Intelligent Cloud revenue 2026", ["$137,791 million"]),  # not its unearned revenue, $14,942 million
     ("What does Apple do?", ["designs, manufactures and markets smartphones"]),
 ])
 def test_one_company(demo_store, question, parts):
@@ -71,6 +81,28 @@ def test_a_company_that_is_not_loaded_is_named_not_answered(demo_store, question
     assert not answer.claims and answer.insufficient_evidence and note in answer.note
 
 
+@pytest.mark.parametrize("question, order", [
+    ("Apple revenue by product", ["iPhone $254,098", "Services $123,301", "Mac $37,929", "Wearables", "iPad $27,929"]),
+    ("Which Apple segment grew fastest?", ["Greater China", "Rest of Asia Pacific", "Europe", "Americas", "Japan"]),
+    ("What is Microsoft's biggest segment by revenue?", ["Productivity and Business Processes", "Intelligent Cloud", "More Personal Computing"]),
+    ("ventas de NVIDIA por región", ["United States", "Taiwan", "China", "Other"]),
+    ("NVIDIA revenue by product", ["Data Center", "Compute", "Networking", "Some lines are part of another one"]),
+])
+def test_revenue_breakdowns(demo_store, question, order):
+    text = answer_plain_question(question, demo_store)[0].claims[0].statement
+    at = [text.find(part) for part in order]
+    assert -1 not in at and at == sorted(at), text
+
+
+def test_ambiguous_and_unit_questions(demo_store):
+    answer, _ = answer_plain_question("What was Microsoft 365 revenue?", demo_store)
+    assert ["Commercial" in c.statement for c in answer.claims] == [True, False]
+    answer, _ = answer_plain_question("How many iPhones did Apple sell?", demo_store)
+    assert "not in units" in answer.note
+    answer, _ = answer_plain_question("Amazon cloud revenue", demo_store)
+    assert not answer.claims and "Amazon" in answer.note
+
+
 def test_no_investment_advice(demo_store):
     answer, _ = answer_plain_question("Should I buy Tesla stock?", demo_store)
     assert "investment advice" in answer.note and "Tesla" in answer.claims[0].statement
@@ -80,6 +112,10 @@ def test_no_investment_advice(demo_store):
     "What was Azure revenue?",
     "How does Apple compete with Google?",
     "What are the main supply chain risks?",
+    "What was Microsoft's cloud revenue?",  # Microsoft Cloud spans several lines
+    "Apple Watch revenue",  # not broken out
+    "iPhone revenue 2019",
+    "How much revenue did Tesla earn from selling Optimus robots in 2025?",
     "How many cars did Apple deliver?",
     "How many cars did Tesla deliver in 2019?",
     "Who are Apple's largest customers?",
