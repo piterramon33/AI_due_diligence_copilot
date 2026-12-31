@@ -9,6 +9,9 @@ WORKDIR /srv
 COPY pyproject.toml README.md ./
 COPY app ./app
 RUN pip install . && useradd --create-home appuser
+# Free instances get 0.1 CPU and sleep when idle, so do the slow startup work here: parse the bundled filings
+# and compile the standard library (the base image ships it uncompiled) and the app to bytecode.
+RUN python -m app.demo && python -m compileall -q "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')" app
 USER appuser
 
 # Render and Fly set $PORT; Hugging Face Spaces expects 7860.

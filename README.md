@@ -10,7 +10,7 @@ sources don't support.
 It runs with **no API key and no paid service**. Open it and the latest Form 10-Ks of Apple, Microsoft, NVIDIA and Tesla, taken
 unchanged from SEC EDGAR, are already loaded, each with one-click example questions.
 
-**Live demo: https://diligence-copilot.onrender.com** (free instance: the first visit after a while takes about a minute to wake up).
+**Live demo: https://diligence-copilot.onrender.com** (free instance: the first visit after a while takes a moment to wake up).
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
@@ -123,7 +123,7 @@ uvicorn app.main:app
 The demo needs no database, model download or key, and the app uses about 200 MB of RAM with the four filings loaded.
 
 - **Render:** click the button above, or create a *Blueprint* from this repo. `render.yaml` sets the free plan.
-  Free instances sleep when idle, so the first visit after a while takes about a minute to wake up.
+  Free instances sleep when idle, so the first visit after a while takes a moment to wake up.
 - **Hugging Face Spaces:** create a *Docker* Space and push this repo to it. Spaces read their settings from YAML
   at the top of the Space's README, so add `sdk: docker` and `app_port: 7860` there.
 

@@ -4,24 +4,34 @@ The bundled files are the latest Form 10-Ks of Apple Inc. (fiscal year ended Sep
 Microsoft Corporation (fiscal year ended June 30, 2026), NVIDIA Corporation (fiscal year ended January 25,
 2026) and Tesla, Inc. (fiscal year ended December 31, 2025), downloaded unchanged from SEC EDGAR (public
 record) and gzipped. Turn preloading off with DDC_DEMO_PRELOAD=0.
+
+Parsing them takes a few CPU seconds, which is half a minute on a small hosted instance. The Docker build
+runs `python -m app.demo` to store the parsed result (a snapshot) in the image, and startup loads that.
+Without a usable snapshot the filings are parsed as usual.
 """
 
 from __future__ import annotations
 
 import gzip
+import hashlib
 import logging
 import os
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
+from pydantic import BaseModel, ValidationError
+
+from app.config import get_settings
 from app.ingestion import ingest_bytes
-from app.models import DocType
+from app.models import Chunk, DocType, Document
 from app.storage import ChunkStore
 
 log = logging.getLogger(__name__)
 
 REPO_URL = "https://github.com/piterramon33/AI_due_diligence_copilot"
 DEMO_DIR = Path(__file__).resolve().parent / "demo_data"
+SNAPSHOT_PATH = DEMO_DIR / "snapshot.json"  # built into the Docker image, not committed
 
 
 @dataclass(frozen=True)
@@ -150,24 +160,79 @@ def preload_enabled() -> bool:
     return os.environ.get("DDC_DEMO_PRELOAD", "1").strip().lower() not in {"0", "false", "no", "off"}
 
 
-def preload(store: ChunkStore) -> list[str]:
-    """Ingest the bundled filings that are not already in the store. Returns the new document ids."""
-    added = []
-    known = {d.document_id for d in store.list_documents()}
+class ParsedFiling(BaseModel):
+    document: Document
+    chunks: list[Chunk]
+
+
+class Snapshot(BaseModel):
+    key: str
+    filings: list[ParsedFiling]
+
+
+def _snapshot_key() -> str:
+    """Changes when the bundled files, their labels or the chunking settings do. Parser changes need a rebuild."""
+    settings = get_settings()
+    parts = [settings.chunk_max_words, settings.chunk_overlap_words, settings.table_context]
+    for f in DEMO_FILINGS:
+        digest = hashlib.sha256(f.path.read_bytes()).hexdigest() if f.path.exists() else None
+        parts += [f.filename, f.company, f.title, f.source_url, digest]
+    return hashlib.sha256(repr(parts).encode()).hexdigest()
+
+
+def _parse_filings() -> list[ParsedFiling]:
+    parsed = []
     for filing in DEMO_FILINGS:
         if not filing.path.exists():
             log.warning("Demo filing missing: %s", filing.path)
             continue
         data = gzip.decompress(filing.path.read_bytes())
         document, chunks = ingest_bytes(data, filing.filename, DocType.filing, filing.company)
-        if document.document_id in known:
-            continue
         document.title = filing.title
         document.metadata["demo"] = True
         document.metadata["source_url"] = filing.source_url
         for chunk in chunks:
             chunk.metadata["title"] = filing.title
+        parsed.append(ParsedFiling(document=document, chunks=chunks))
+    return parsed
+
+
+def write_snapshot(path: Path = SNAPSHOT_PATH) -> None:
+    path.write_text(Snapshot(key=_snapshot_key(), filings=_parse_filings()).model_dump_json(), encoding="utf-8")
+
+
+def _load_snapshot(path: Path) -> list[ParsedFiling] | None:
+    try:
+        snapshot = Snapshot.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValidationError) as exc:
+        log.warning("Ignoring unreadable demo snapshot %s: %s", path, exc)
+        return None
+    if snapshot.key != _snapshot_key():
+        log.warning("Ignoring outdated demo snapshot %s", path)
+        return None
+    for filing in snapshot.filings:  # as if just ingested; one by one, so the listing order stays the same
+        filing.document.ingested_at = datetime.now(timezone.utc)
+    return snapshot.filings
+
+
+def preload(store: ChunkStore, snapshot: Path = SNAPSHOT_PATH) -> list[str]:
+    """Save the bundled filings that are not already in the store. Returns the new document ids."""
+    added = []
+    known = {d.document_id for d in store.list_documents()}
+    filings = _load_snapshot(snapshot)
+    if filings is None:
+        filings = _parse_filings()
+    for filing in filings:
+        document, chunks = filing.document, filing.chunks
+        if document.document_id in known:
+            continue
         store.save(document, chunks)
         added.append(document.document_id)
-        log.info("Preloaded demo filing %s (%d chunks)", filing.filename, len(chunks))
+        log.info("Preloaded demo filing %s (%d chunks)", document.filename, len(chunks))
     return added
+
+
+if __name__ == "__main__":
+    write_snapshot()

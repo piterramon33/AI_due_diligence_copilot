@@ -7,7 +7,7 @@ import pytest
 from app.copilot.demo_llm import DemoLLM, table_rows
 from app.copilot.qa import answer_question
 from app.copilot.retrieve import KeywordRetriever
-from app.demo import DEMO_FILINGS, preload, sample_questions
+from app.demo import DEMO_FILINGS, preload, sample_questions, write_snapshot
 from app.storage import InMemoryStore
 
 
@@ -30,6 +30,27 @@ def test_preload_is_idempotent_and_labelled(demo_store):
         assert doc.metadata.get("form_type") == "10-K"
         sections = {c.section for c in demo_store.get_chunks(doc.document_id)}
         assert "Item 1A. Risk Factors" in sections
+
+
+def _contents(store):
+    """Everything stored, in listing order, minus the ingestion time."""
+    return [(d.model_dump(exclude={"ingested_at"}), store.get_chunks(d.document_id)) for d in store.list_documents()]
+
+
+def test_snapshot_loads_the_same_filings_without_parsing(demo_store, tmp_path, monkeypatch):
+    path = tmp_path / "snapshot.json"
+    write_snapshot(path)
+    monkeypatch.setattr("app.demo.ingest_bytes", lambda *a, **k: pytest.fail("parsed despite the snapshot"))
+    store = InMemoryStore()
+    assert len(preload(store, path)) == len(DEMO_FILINGS)
+    assert _contents(store) == _contents(demo_store)
+
+
+@pytest.mark.parametrize("content", ["not json", '{"key": "outdated", "filings": []}'])
+def test_unusable_snapshot_falls_back_to_parsing(tmp_path, content):
+    path = tmp_path / "snapshot.json"
+    path.write_text(content)
+    assert len(preload(InMemoryStore(), path)) == len(DEMO_FILINGS)
 
 
 def _doc_id(store, company):
