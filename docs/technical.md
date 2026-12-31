@@ -130,7 +130,7 @@ Search mode is shown in the header:
 
 | Method | Path | What it does |
 | --- | --- | --- |
-| `POST` | `/api/ask` | `{question, document_ids?}` → cited answer + passages searched. Comparing one figure across companies skips search and the LLM (`app/copilot/metric_answer.py`, `app/copilot/filing_facts.py`), and `retrieval` is then `filing figures`. So do short questions about one company's figures, risks or business, in English or Spanish (`app/copilot/plain_question.py`). `answer.note` says what an answer leaves out, or why there is none. |
+| `POST` | `/api/ask` | `{question, document_ids?}` → cited answer + passages searched. Comparing one figure across companies skips search and the LLM (`app/copilot/metric_answer.py`, `app/copilot/filing_facts.py`), and `retrieval` is then `filing figures`. So do short questions about one company's figures, risks or business, in English or Spanish (`app/copilot/plain_question.py`, `app/copilot/quoted_answers.py`). `answer.note` says what an answer leaves out, or why there is none. |
 | `POST` | `/api/reports` | `{kind: risk_assessment \| growth_opportunities \| executive_summary, document_ids?, company?}` |
 | `POST` | `/api/compare` | `{document_ids: [a, b]}` → revenue, margins and risk quotes of two filings, each with its citation. No LLM. |
 | `GET` | `/api/chunks/{chunk_id}` | One passage, for the citation viewer |

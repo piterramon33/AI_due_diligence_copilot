@@ -44,6 +44,11 @@ METRICS: list[tuple[str, str, bool, str]] = [
     ("diluted earnings per share", "eps", False,
      r"(?:diluted )?(?:(?:earnings|net income|profits?) per (?:diluted )?share|eps)"
      r"|(?:ganancias?|beneficios?|utilidad(?:es)?) (?:diluid[ao]s? )?por accion(?: diluid[ao]s?)?"),
+    ("free cash flow", "free_cash", False, r"free cash flows?|fcf|flujos? de (?:caja|efectivo) libres?"),
+    ("total debt", "debt", False, r"(?:total )?debts?|deudas?(?: total(?:es)?)?|owes?|debe"),
+    ("total assets", "assets", False, r"(?:total )?assets|activos?(?: total(?:es)?)?"),
+    ("total liabilities", "liabilities", False, r"(?:total )?liabilities|pasivos?(?: total(?:es)?)?"),
+    ("shareholders' equity", "equity", False, r"(?:total )?(?:stockholders|shareholders) equity|patrimonio(?: neto)?"),
     ("operating cash flow", "operating_cash", False,
      r"operating cash flows?|cash flows? from operat(?:ions|ing activities)|cash (?:generated|provided) by operat(?:ions|ing activities)"
      r"|flujos? de (?:caja|efectivo) operativos?"),
@@ -85,6 +90,7 @@ NEUTRAL = _words(
 # "Which company generated more cash?" isn't about the balance, nor "spends more on employees" about headcount.
 FLOW = _words("earns generates makes spends earn earned generate generated make made spend spent gasto gastaron gasta gastan")
 BALANCES = {"cash", "employees"}
+YEAR_END = {"cash", "debt", "assets", "liabilities", "equity"}  # as of a date, not over the year
 
 
 @dataclass(frozen=True)
@@ -204,7 +210,18 @@ NOTES = {
     "capex": "This is the cash paid in the cash flow statement; each filing's row is named below, because what it includes varies.",
     "employees": "Companies count staff differently (full-time only, full-time equivalents or everyone), as quoted below.",
     "buybacks": "These are the repurchases each filing describes in its text; the cash flow statement can show a different total.",
+    "free_cash": "This is operating cash flow minus capital expenditures, a figure filings rarely print.",
+    "debt": "This adds up the debt lines of the balance sheet; what they include varies, such as finance leases.",
     "cash": "Short-term investments and marketable securities are not included.",
+}
+
+NOTES_ES = {
+    "capex": "Es lo pagado según el estado de flujo de efectivo; qué incluye varía según la empresa.",
+    "employees": "Cada empresa cuenta a su personal de forma distinta, como dice la cita.",
+    "buybacks": "Son las recompras que describe el texto; el estado de flujo de efectivo puede mostrar otro total.",
+    "free_cash": "Es el flujo de caja operativo menos las inversiones de capital; los informes casi nunca lo publican.",
+    "debt": "Es la suma de las líneas de deuda del balance; qué incluyen varía, por ejemplo arrendamientos financieros.",
+    "cash": "No incluye inversiones de corto plazo ni títulos negociables.",
 }
 
 
@@ -239,7 +256,7 @@ def _detail(e: _Entry, q: MetricQuestion) -> str:
         return f"{e.company}: “{e.fact.quote}”"
     row = e.fact or e.statement.rows[q.row]
     period = period_phrase(e.statement.period)
-    when = f"at the end of {period}" if q.row == "cash" else f"in {period}"
+    when = f"at the end of {period}" if q.row in YEAR_END else f"in {period}"
     if q.ratio:
         text = f"{e.company}: {q.label} of {f.value:.1f}% {when}"
         if f.change is not None:

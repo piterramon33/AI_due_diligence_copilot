@@ -2,7 +2,9 @@
 
 - Diluted EPS, from the per-share rows under the income statement.
 - Operating cash flow and capital expenditures, from the cash flow statement.
-- Cash and cash equivalents, from the balance sheet.
+- Free cash flow, which filings rarely print: the first of those minus the second.
+- Cash and cash equivalents, total assets, liabilities and equity, from the balance sheet.
+- Total debt: the debt lines of the balance sheet added up.
 - Employees and share buybacks, from the sentence that states them, quoted word for word.
 
 Same rule as `compare.py`: anything that can't be read reliably is None, never a guess. Every fact must be for
@@ -43,6 +45,8 @@ CAPEX_RE = re.compile(
     r"((purchases?|acquisitions?) (of|related to)|payments (for|to acquire)( acquisitions? of)?|additions to|capital expenditures for)"
     r" property(, plant,?)? and equipment\b.*|capital expenditures"
 )
+DEBT_RE = re.compile(r"\bdebt\b|commercial paper|borrowings|notes payable|(senior|convertible|term) notes|term loan|credit facility|bonds payable", re.I)
+NOT_DEBT_RE = re.compile(r"^total\b|securities|investments?|receivable|issuance cost", re.I)
 NOT_CASH_RE = re.compile(r"accrued|included in|liabilit|payable|non-?cash|unpaid")
 
 
@@ -111,15 +115,45 @@ def _capex(chunks: list[Chunk], statement: IncomeStatement, year: int) -> Fact |
     return _from_row(chunk, scale, rows[0], paid=True) if len(rows) == 1 else None  # split over several rows: don't add up
 
 
-def _cash(chunks: list[Chunk], statement: IncomeStatement, year: int) -> Fact | None:
-    """From the balance sheet. The largest one: notes also print balance sheets of parts of the company."""
+def _free_cash(chunks: list[Chunk], statement: IncomeStatement, year: int) -> Fact | None:
+    cash, capex = _operating_cash(chunks, statement, year), _capex(chunks, statement, year)
+    if not cash or not capex:
+        return None
+    prior = None if cash.prior is None or capex.prior is None else cash.prior - capex.prior
+    return Fact(cash.value - capex.value, prior, f"Free cash flow ({cash.value:,.0f} − {capex.value:,.0f})", "money", cash.chunk)
+
+
+def _balance_sheet(chunks: list[Chunk], year: int) -> tuple[Chunk, float, PeriodTable] | None:
+    """The largest one: notes also print balance sheets of parts of the company."""
     best, most = None, 0.0
     for chunk, scale, table in _tables(chunks, year):
         assets = _matching(table, re.compile("total assets"))
         cash = _matching(table, re.compile("cash and (cash )?equivalents"))
         if len(assets) == len(cash) == 1 and assets[0].current * scale > most:
-            best, most = _from_row(chunk, scale, cash[0]), assets[0].current * scale
+            best, most = (chunk, scale, table), assets[0].current * scale
     return best
+
+
+def _balance(pattern: str) -> Reader:
+    def read(chunks: list[Chunk], statement: IncomeStatement, year: int) -> Fact | None:
+        found = _balance_sheet(chunks, year)
+        rows = _matching(found[2], re.compile(pattern)) if found else []
+        return _from_row(found[0], found[1], rows[0]) if len(rows) == 1 else None
+
+    return read
+
+
+def _debt(chunks: list[Chunk], statement: IncomeStatement, year: int) -> Fact | None:
+    found = _balance_sheet(chunks, year)
+    if not found:
+        return None
+    chunk, scale, table = found
+    rows = [r for r in table.rows if DEBT_RE.search(r.label) and not NOT_DEBT_RE.search(r.label)]
+    if not rows:
+        return None  # no such line may mean no debt or a wording we don't know
+    prior = None if any(r.prior is None for r in rows) else sum(r.prior for r in rows) * scale
+    label = rows[0].label if len(rows) == 1 else f"Total debt ({' + '.join(r.current_text.lstrip('$ ') for r in rows)})"
+    return Fact(sum(r.current for r in rows) * scale, prior, label, "money", chunk)
 
 
 # --- From sentences -----------------------------------------------------------
@@ -185,7 +219,12 @@ FACTS: dict[str, Reader] = {
     "eps": _eps,
     "operating_cash": _operating_cash,
     "capex": _capex,
-    "cash": _cash,
+    "free_cash": _free_cash,
+    "cash": _balance(r"cash and (cash )?equivalents"),
+    "assets": _balance("total assets"),
+    "liabilities": _balance("total liabilities"),
+    "equity": _balance(r"total (stockholders|shareholders)?['’]? ?equity"),
+    "debt": _debt,
     "employees": _employees,
     "buybacks": _buybacks,
 }

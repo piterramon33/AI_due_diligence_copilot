@@ -14,11 +14,11 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/piterramon33/AI_due_diligence_copilot)
 
-![Demo: ask which company grew revenue fastest, open the cited income statement, ask which has the most employees, then compare Apple and Microsoft side by side](docs/img/demo.gif)
+![Demo: ask which company grew revenue fastest, open the cited income statement, type a question about Tesla's deliveries, then compare Apple and Microsoft side by side](docs/img/demo.gif)
 
 | Click a citation to read the source passage | Reports built from many searches |
 | --- | --- |
-| ![Citation drawer showing the net sales table from Item 7](docs/img/citation.png) | ![Risk assessment with severity ratings and citations to Item 1A](docs/img/report.png) |
+| ![Citation drawer showing the income statement from Item 8](docs/img/citation.png) | ![Risk assessment with severity ratings and citations to Item 1A](docs/img/report.png) |
 
 ## What it does
 
@@ -40,9 +40,12 @@ unchanged from SEC EDGAR, are already loaded, each with one-click example questi
   income statement, with the division behind every margin shown, and risks are quoted word for word by theme. Each one
   links to its page. This view uses no AI model.
 - **"Which company grew faster?" answered from the filings' own figures.** A question that compares revenue, net or
-  operating income, margins, R&D, diluted EPS, operating cash flow, capex, cash, employees or share buybacks across
-  companies skips search: the figures come from each filing's statements, or from the sentence that states them, quoted
-  word for word. Anything else ("cloud revenue", "free cash flow", "why") still goes to search.
+  operating income, margins, R&D, diluted EPS, operating or free cash flow, capex, cash, debt, assets, employees or share
+  buybacks across companies skips search: the figures come from each filing's statements, or from the sentence that states them, quoted
+  word for word. Anything else ("cloud revenue", "why") still goes to search.
+- **Short questions, in English or Spanish.** "Apple revenue", "Tesla risks", "Who is the CEO of NVIDIA?" or "¿Cuánta deuda
+  tiene Tesla?" are answered from the filing itself too. If a company isn't loaded the app says so, and without an AI
+  model it warns when all it found is loosely related passages.
 - **An evaluation set** of 67 questions over four real 10-Ks (Apple, Microsoft, NVIDIA, Tesla). It includes
   unanswerable and false-premise questions, with scorers for retrieval recall and answer accuracy (`eval/`).
   Its 15 company comparisons are all answered from the filings' own figures, and all 15 match the expected answer.
