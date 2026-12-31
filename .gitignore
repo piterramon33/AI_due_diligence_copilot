@@ -7,3 +7,4 @@ data/
 .env
 eval/10k_v1/docs/
 eval/runs/
+app/demo_data/snapshot.json
